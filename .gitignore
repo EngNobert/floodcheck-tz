@@ -1,0 +1,8 @@
+android-app/build/
+android-app/*.jks
+android-app/SIGNING-KEEP-PRIVATE.txt
+.claude/
+.claude_launch_tmp
+main_check.js
+*.idsig
+FloodCheck-Pay.apk
