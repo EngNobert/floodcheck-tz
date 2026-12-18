@@ -1,9 +1,11 @@
-// FloodCheck TZ admin: AI keys, NASA Earthdata token, payments and paired SMS phones. Signed-in, email-confirmed users listed in floodcheck_admins only.
+// FloodCheck TZ admin: AI keys, NASA Earthdata token, payments, paired SMS phones and flood reports. Signed-in, email-confirmed users listed in floodcheck_admins only.
 // Keys are write-only: only a masked form is ever returned.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
+// only the FloodCheck site (and a local test copy) may call the admin API from a browser
+const ORIGINS = ["https://clanert.github.io", "http://localhost:8765"];
+let CORS: Record<string, string> = {
+  "Access-Control-Allow-Origin": ORIGINS[0],
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
@@ -42,6 +44,9 @@ async function callProvider(p: any, system: string, messages: { role: string; co
 }
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? "";
+  CORS = { ...CORS, "Access-Control-Allow-Origin": ORIGINS.includes(origin) ? origin : ORIGINS[0], "Vary": "Origin" };
+  if (origin && !ORIGINS.includes(origin)) return new Response(JSON.stringify({ error: "Not allowed" }), { status: 403, headers: { "Content-Type": "application/json" } });
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -58,15 +63,26 @@ Deno.serve(async (req) => {
 
   const list = async (extra: Record<string, unknown> = {}) => {
     const since = new Date(Date.now() - 86400e3).toISOString();
-    const [{ data }, { data: log }, { data: pays }, { data: sms }, { data: devs }] = await Promise.all([
+    const [{ data }, { data: log }, { data: pays }, { data: sms }, { data: devs }, { data: reps }] = await Promise.all([
       db.from("floodcheck_ai_providers").select(COLS).order("priority"),
       db.from("floodcheck_ai_log").select("ok").gte("created_at", since).limit(5000),
       db.from("floodcheck_payments").select("id,created_at,ref,plan,amount_tzs,payer_name,payer_phone,status,approved_at,approved_by,reports_left,expires_at").order("created_at", { ascending: false }).limit(60),
       db.from("floodcheck_sms").select("id,created_at,sender,amount_tzs,payer_name,payer_phone,txn_id,result").order("created_at", { ascending: false }).limit(30),
       db.from("floodcheck_devices").select("id,created_at,label,revoked,last_seen_at").order("created_at", { ascending: false }),
+      db.from("floodcheck_reports").select("id,created_at,lat,lon,depth_level,year,note,photo_path,hidden").order("created_at", { ascending: false }).limit(40),
     ]);
+    // tidy up: photos older than a day that no report points to (a send that failed half-way)
+    try {
+      const { data: objs } = await db.storage.from("floodcheck-photos").list("reports", { limit: 200, sortBy: { column: "created_at", order: "asc" } });
+      const old = (objs ?? []).filter((o: any) => o.created_at && Date.now() - new Date(o.created_at).getTime() > 86400e3).map((o: any) => "reports/" + o.name);
+      if (old.length) { const { data: used } = await db.from("floodcheck_reports").select("photo_path").in("photo_path", old); const keep = new Set((used ?? []).map((u: any) => u.photo_path)); const gone = old.filter((x: string) => !keep.has(x)); if (gone.length) await db.storage.from("floodcheck-photos").remove(gone); }
+    } catch (_) { /* tidy-up is best effort */ }
+    const paths = (reps ?? []).map((r: any) => r.photo_path).filter(Boolean);
+    const urls: Record<string, string> = {};
+    if (paths.length) { const { data: su } = await db.storage.from("floodcheck-photos").createSignedUrls(paths, 3600); for (const x of su ?? []) if (x.signedUrl && x.path) urls[x.path] = x.signedUrl; }
+    const reports = (reps ?? []).map((r: any) => ({ ...r, photo_url: r.photo_path ? urls[r.photo_path] ?? null : null }));
     const usage = { day_total: log?.length ?? 0, day_ok: log?.filter((l: any) => l.ok).length ?? 0 };
-    return json({ me: u.user.email, usage, providers: (data ?? []).map((p: any) => ({ ...p, api_key: mask(p.api_key) })), payments: pays ?? [], sms: sms ?? [], devices: devs ?? [], ...extra });
+    return json({ me: u.user.email, usage, providers: (data ?? []).map((p: any) => ({ ...p, api_key: mask(p.api_key) })), payments: pays ?? [], sms: sms ?? [], devices: devs ?? [], reports, ...extra });
   };
 
   const clean = (x: any, partial: boolean) => {
@@ -108,6 +124,12 @@ Deno.serve(async (req) => {
       const { error } = await db.from("floodcheck_devices").insert({ label: String(b.label ?? "My phone").slice(0, 40), key_hash: await sha(key) });
       if (error) throw error;
       return await list({ new_device_key: key });
+    }
+    if (act === "report_hide") { await db.from("floodcheck_reports").update({ hidden: !!b.hidden }).eq("id", String(b.id)); return await list(); }
+    if (act === "report_delete") {
+      const { data: r } = await db.from("floodcheck_reports").select("photo_path").eq("id", String(b.id)).maybeSingle();
+      if (r?.photo_path) await db.storage.from("floodcheck-photos").remove([r.photo_path]);
+      await db.from("floodcheck_reports").delete().eq("id", String(b.id)); return await list();
     }
     if (act === "device_revoke") { await db.from("floodcheck_devices").update({ revoked: true }).eq("id", String(b.id)); return await list(); }
     return json({ error: "Unknown action" }, 400);
