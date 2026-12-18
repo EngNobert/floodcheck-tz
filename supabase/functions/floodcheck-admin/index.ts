@@ -3,7 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 // only the FloodCheck site (and a local test copy) may call the admin API from a browser
-const ORIGINS = ["https://clanert.github.io", "http://localhost:8765"];
+const ORIGINS = ["https://engnobert.github.io", "http://localhost:8765"];
 let CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": ORIGINS[0],
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -82,7 +82,8 @@ Deno.serve(async (req) => {
     if (paths.length) { const { data: su } = await db.storage.from("floodcheck-photos").createSignedUrls(paths, 3600); for (const x of su ?? []) if (x.signedUrl && x.path) urls[x.path] = x.signedUrl; }
     const reports = (reps ?? []).map((r: any) => ({ ...r, photo_url: r.photo_path ? urls[r.photo_path] ?? null : null }));
     const usage = { day_total: log?.length ?? 0, day_ok: log?.filter((l: any) => l.ok).length ?? 0 };
-    return json({ me: u.user.email, usage, providers: (data ?? []).map((p: any) => ({ ...p, api_key: mask(p.api_key) })), payments: pays ?? [], sms: sms ?? [], devices: devs ?? [], reports, ...extra });
+    const { data: stats } = await db.rpc("floodcheck_stats");
+    return json({ me: u.user.email, usage, stats: stats ?? null, providers: (data ?? []).map((p: any) => ({ ...p, api_key: mask(p.api_key) })), payments: pays ?? [], sms: sms ?? [], devices: devs ?? [], reports, ...extra });
   };
 
   const clean = (x: any, partial: boolean) => {

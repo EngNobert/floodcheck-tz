@@ -488,7 +488,10 @@ async function getVT(D) {
     jobs.push(fetch(VTURL.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then((r) => r.arrayBuffer()).then((buf) => ({ x, y, vt: new VTLIB.VectorTile(new VTLIB.Pbf(buf)) })));
   const tiles = await Promise.all(jobs), els = [];
   const rings = (g) => g.type === 'Polygon' || g.type === 'MultiLineString' ? g.coordinates : g.type === 'MultiPolygon' ? g.coordinates.flat() : g.type === 'LineString' ? [g.coordinates] : [];
-  const take = (t, layer, fn) => { const l = t.vt.layers[layer]; if (!l) return; for (let i = 0; i < l.length; i++) { const f = l.feature(i), gj = f.toGeoJSON(t.x, t.y, z), tags = fn(f.properties, gj.geometry.type); if (tags) els.push({ type: 'vt', tags, rs: rings(gj.geometry), poly: /Polygon/.test(gj.geometry.type) }); } };
+  const take = (t, layer, fn) => { const l = t.vt.layers[layer]; if (!l) return; for (let i = 0; i < l.length; i++) { const f = l.feature(i), gj = f.toGeoJSON(t.x, t.y, z), tags = fn(f.properties, gj.geometry.type); if (!tags) continue;
+    // a multi-part building is many separate buildings: keep each one apart (merged, the 3D layer draws long smears)
+    const parts = tags.building && gj.geometry.type === 'MultiPolygon' ? gj.geometry.coordinates.map((c) => ({ type: 'Polygon', coordinates: c })) : [gj.geometry];
+    for (const g of parts) els.push({ type: 'vt', tags, rs: rings(g), poly: /Polygon/.test(g.type) }); } };
   const ROAD = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', minor: 'residential', service: 'service' };
   for (const t of tiles) {
     take(t, 'water', (p) => ({ natural: 'water' }));
@@ -514,7 +517,8 @@ function osmLayers(els) {
   for (const el of els) {
     const t = el.tags || {}; const rs = ringsOf(el); if (!rs.length) continue;
     const closed = el.type === 'vt' ? el.poly : rs[0].length > 3 && rs[0][0][0] === rs[0].at(-1)[0] && rs[0][0][1] === rs[0].at(-1)[1];
-    if (t.building) { L.bld.push({ rings: rs, h: Math.min(120, el.type === 'vt' ? Math.max(3, +t.height || 4) : (+t['building:levels'] || (+t.height ? +t.height / 3 : 1)) * 3.2) }); continue; }
+    if (t.building) { const h = Math.min(120, el.type === 'vt' ? Math.max(3, +t.height || 4) : (+t['building:levels'] || (+t.height ? +t.height / 3 : 1)) * 3.2);
+      if (el.type === 'relation') rs.forEach((r) => L.bld.push({ rings: [r], h })); else L.bld.push({ rings: rs, h }); continue; }
     if (t.waterway) {
       if (t.waterway === 'riverbank' || (closed && (el.type === 'relation' || el.type === 'vt'))) { L.water.push({ rings: rs }); continue; }
       const c = chanW[t.waterway]; if (c) L.chan.push({ rings: rs, w: c[0], burn: c[1], kind: t.waterway });
@@ -972,15 +976,17 @@ function renderWater(M, F) {
       const t = Math.min(1, d / 1.6), edge = Math.min(1, (d - 0.03) / 0.12);
       let r, g, b, a, L;
       if (style === 'mud') {
-        // opaque ochre, the colour of silt-laden flood water seen from above; only slightly darker when deep
-        r = 206 - 34 * t; g = 164 - 36 * t; b = 98 - 30 * t;
+        // muddy brown, the colour of silt-laden flood water seen from above, darker when deep;
+        // deeper and more solid than dusty ground so shallow street water still stands out on the satellite
+        r = 172 - 58 * t; g = 128 - 48 * t; b = 74 - 30 * t;
         L = 1 + shade[cc] * 0.7 + (n1 - 0.5) * 0.12 + (sp > 0.2 ? (n2 - 0.5) * 0.32 * Math.min(1, sp) : 0);
         if (n2 > 0.8 && sp > 0.5) L += 0.18; // light streaks where the current is fast
         if (HI) { // roofs cast a shadow on the water to the south-east, and water darkens against walls
           const sx = qx - 4, sy = py - 4; if (sx >= 0 && sy >= 0 && HI[sy * RES + sx]) L *= 0.7;
           else if ((qx > 0 && HI[py * RES + qx - 1]) || (py > 0 && HI[(py - 1) * RES + qx])) L *= 0.85;
         }
-        a = Math.min(0.97, 0.6 + 1.2 * d) * (0.3 + 0.7 * edge);
+        if (edge < 1) L += 0.35 * (1 - edge); // a light rim where the water meets dry ground
+        a = Math.min(0.97, 0.78 + 0.8 * d) * (0.55 + 0.45 * edge);
       } else {
         const col = ramp(style === 'eng' ? ENG : BLUE, d); r = col[0]; g = col[1]; b = col[2];
         L = 1 + shade[cc] * 0.6 + (n1 - 0.5) * 0.08;
@@ -1115,7 +1121,9 @@ async function runAssessment() {
   step('hydro', 'ok', `${L.chan.length} streams/drains · ${L.bank.length} road/rail banks`);
 
   /* 3D buildings */
-  S.bld = L.bld.slice(0, 15000).map((b) => { const c = centroid(b.rings[0]); const [i, j] = cellOf(D, c[0], c[1]); return { b, cells: [j * N + i, j * N + i + 1, j * N + i - 1, (j + 1) * N + i, (j - 1) * N + i].filter((x) => x >= 0 && x < C) }; });
+  // keep the buildings nearest the plot when there are too many to draw
+  const near = L.bld.length > 15000 ? L.bld.map((b) => { const q = b.rings[0][0]; return [(q[0] - S.site[0]) ** 2 + (q[1] - S.site[1]) ** 2, b]; }).sort((a, b) => a[0] - b[0]).slice(0, 15000).map((x) => x[1]) : L.bld;
+  S.bld = near.map((b) => { const c = centroid(b.rings[0]); const [i, j] = cellOf(D, c[0], c[1]); return { b, cells: [j * N + i, j * N + i + 1, j * N + i - 1, (j + 1) * N + i, (j - 1) * N + i].filter((x) => x >= 0 && x < C) }; });
   map.getSource('bld').setData(bldData(null));
 
   /* plot mask */
@@ -1935,12 +1943,25 @@ async function loadReportsNear(D) {
   const { data } = await sb.from('floodcheck_reports').select('lat,lon,depth_level,year').gte('lat', D.bbox.s).lte('lat', D.bbox.n).gte('lon', D.bbox.w).lte('lon', D.bbox.e).limit(300);
   return data || [];
 }
+/* anonymous visit counter: a random id per browser, one visit per session; no names, phones or IP addresses */
+let VID = null;
+try { VID = localStorage.getItem('fc-vid'); } catch (_) {}
+(function countVisit() {
+  if (!sb || location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hash === '#admin') return;
+  let first = false;
+  try { if (!VID || !/^[0-9a-f-]{36}$/.test(VID)) { VID = crypto.randomUUID(); localStorage.setItem('fc-vid', VID); first = true; }
+    if (sessionStorage.getItem('fc-vsent')) return; sessionStorage.setItem('fc-vsent', '1'); } catch (_) { return; }
+  let ref = ''; try { const h = document.referrer ? new URL(document.referrer).hostname : ''; ref = h && h !== location.hostname ? h : ''; } catch (_) {}
+  if (/Instagram/i.test(navigator.userAgent)) ref = 'instagram (app)'; else if (/FBAN|FBAV/i.test(navigator.userAgent)) ref = 'facebook (app)';
+  const w = Math.min(screen.width, innerWidth), device = /Mobi|Android|iPhone/i.test(navigator.userAgent) || w < 600 ? 'phone' : w < 1000 ? 'tablet' : 'desktop';
+  sb.from('floodcheck_visits').insert({ vid: VID, page: (location.hash || '#').slice(0, 40), lang: localStorage.getItem('fc-lang') === 'sw' ? 'sw' : 'en', device, ref_host: ref.slice(0, 80), first_visit: first }).then(() => {});
+})();
 async function saveAssessment(r) {
   if (!sb) return;
   await sb.from('floodcheck_assessments').insert({
     lat: +S.site[1].toFixed(5), lon: +S.site[0].toFixed(5), place: (r.name || '').slice(0, 200), risk_level: r.level, risk_score: r.score,
     return_period: r.mainT || null, rain_mm: Math.round(r.mainTotal), max_depth_m: +r.mainStats.p90.toFixed(2), site_elev_m: Math.round(r.elev), hand_m: +r.handPlot.toFixed(2),
-    building_type: $('#btype').value, summary: { freqT: r.freqT, scan: r.scan.map((s) => [s.T, +s.p90.toFixed(2)]), hours: +r.mainStats.hours.toFixed(1) },
+    building_type: $('#btype').value, vid: VID || null, summary: { freqT: r.freqT, scan: r.scan.map((s) => [s.T, +s.p90.toFixed(2)]), hours: +r.mainStats.hours.toFixed(1) },
   });
   loadCommunity();
 }
@@ -2269,6 +2290,8 @@ function admRender(d) {
   }).join('');
   $('#admBody').innerHTML = `
   <div class="row" style="justify-content:space-between;align-items:center"><div>Signed in as <b>${esc(d.me)}</b></div><div class="helper">AI questions in the last 24 h: ${d.usage.day_total} (${d.usage.day_ok} answered)</div></div>
+  ${admStatsHTML(d.stats)}
+  <h3 class="h3" style="font-size:16px;margin:32px 0 8px">AI keys</h3>
   <div class="note">Keys are stored on the server only. This page never receives a full key back — only the first and last characters. The tool tries the providers in priority order (lowest first) and skips a failing one for 5 minutes.</div>
   <table class="dt"><thead><tr><th>Provider</th><th>Key</th><th class="n">Priority</th><th>Status</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="helper">No AI keys yet. Add one below.</td></tr>'}</tbody></table>
   <div id="admMsg"></div>
@@ -2313,6 +2336,28 @@ function admRender(d) {
   };
 }
 
+function admStatsHTML(st) {
+  if (!st) return '';
+  const n = (x) => Number(x || 0).toLocaleString();
+  const tile = (lab, a, b) => `<div style="background:#fff;border:1px solid #e0e0e0;padding:16px"><div class="helper">${lab}</div><div style="font-size:28px;line-height:36px">${n(a)}</div><div class="helper">${b}</div></div>`;
+  const daily = st.daily || [], mx = Math.max(1, ...daily.map((x) => x.visits));
+  const bars = daily.map((x) => `<div title="${esc(x.day)}: ${x.visits} visits, ${x.visitors} people, ${x.checks} checks" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px">
+    <div style="font-size:11px;color:#525252">${x.visits || ''}</div><div style="width:70%;background:#243C94;height:${Math.round(90 * x.visits / mx)}px"></div><div style="width:70%;background:#8BC741;height:${Math.round(90 * Math.min(x.checks, x.visits || x.checks) / mx)}px"></div>
+    <div style="font-size:11px;color:#6f6f6f">${esc(String(x.day).slice(8, 10))}</div></div>`).join('');
+  const kv = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="tag">${esc(k)}: ${n(v)}</span>`).join(' ') || '<span class="helper">None yet</span>';
+  return `<h3 class="h3" style="font-size:16px;margin:24px 0 8px">Visitors and checks</h3>
+  <div class="helper" style="margin-bottom:8px">Counted without names, phone numbers or IP addresses: each browser gets a random id. Days are Tanzania time.</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
+    ${tile('People today', st.visitors.today, `${n(st.visits.today)} visits`)}${tile('People, last 7 days', st.visitors.d7, `${n(st.visits.d7)} visits`)}${tile('People, last 30 days', st.visitors.d30, `${n(st.visitors.new30)} new`)}
+    ${tile('Flood checks today', st.checks.today, `${n(st.checks.d7)} in 7 days`)}${tile('Flood checks, 30 days', st.checks.d30, `by ${n(st.checks.people30)} people · ${n(st.checks.all)} ever`)}
+  </div>
+  <div style="background:#fff;border:1px solid #e0e0e0;padding:16px;margin-top:8px"><div class="helper">Last 14 days: <span style="color:#243C94">■ visits</span> <span style="color:#5e8f2a">■ flood checks</span></div><div style="display:flex;gap:2px;height:140px;margin-top:8px">${bars}</div></div>
+  <div style="margin-top:8px;display:grid;gap:6px"><div><span class="helper">Came from (30 days):</span> ${(st.sources || []).map((x) => `<span class="tag">${esc(x.host)}: ${n(x.n)}</span>`).join(' ') || '<span class="helper">None yet</span>'}</div>
+  <div><span class="helper">Device:</span> ${kv(st.devices)} <span class="helper" style="margin-left:12px">Language:</span> ${kv(st.langs)}</div></div>
+  <table class="dt" style="margin-top:8px"><thead><tr><th>Latest checks</th><th>Place</th><th>Result</th></tr></thead><tbody>
+  ${(st.recent_checks || []).map((c) => `<tr><td>${new Date(c.at).toLocaleString()}</td><td>${esc(c.place || '')}<div class="helper"><a href="https://www.openstreetmap.org/?mlat=${+c.lat}&mlon=${+c.lon}#map=16/${+c.lat}/${+c.lon}" target="_blank" rel="noopener">${(+c.lat).toFixed(4)}, ${(+c.lon).toFixed(4)}</a></div></td><td>${esc(c.level || '')}</td></tr>`).join('') || '<tr><td colspan="3" class="helper">No checks yet.</td></tr>'}
+  </tbody></table>`;
+}
 function admPayHTML(d) {
   const tag = (s) => `<span class="tag ${s === 'approved' ? 'low' : s === 'pending' ? 'moderate' : 'vhigh'}">${esc(s)}</span>`;
   return `<h3 class="h3" style="font-size:16px;margin:32px 0 8px">Payments</h3>

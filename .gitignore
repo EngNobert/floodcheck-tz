@@ -6,3 +6,4 @@ android-app/SIGNING-KEEP-PRIVATE.txt
 main_check.js
 *.idsig
 FloodCheck-Pay.apk
+video/
