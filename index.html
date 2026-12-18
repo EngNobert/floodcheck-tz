@@ -179,7 +179,7 @@ table.dt td.n,table.dt th.n{text-align:right;font-variant-numeric:tabular-nums}
 .vx{width:24px;height:24px;border-radius:50%;background:#f1c21b;border:2px solid #161616;font:600 12px/20px 'IBM Plex Sans',sans-serif;text-align:center;color:#161616;cursor:grab;touch-action:none}
 .vx.first{background:#8BC741}
 .seg{background:rgba(22,22,22,.8);color:#fff;font:12px/16px 'IBM Plex Sans',sans-serif;padding:2px 6px;white-space:nowrap;pointer-events:none}
-.me{width:16px;height:16px;border-radius:50%;background:#0f62fe;border:3px solid #fff;box-shadow:0 0 0 2px #0f62fe55}
+.me{width:16px;height:16px;border-radius:50%;background:#1A5FB4;border:3px solid #fff;box-shadow:0 0 0 2px #1A5FB455}
 #busy{position:absolute;inset:0;z-index:2;pointer-events:none;display:none}
 .maplibregl-ctrl-group{border-radius:0!important}
 
@@ -468,6 +468,23 @@ body.panel-hidden #panelEdge{display:none}
 .mf i{display:block;width:100%;border-radius:4px 4px 0 0}
 .mf b{font-weight:500}
 .mf .v{font-size:10px}
+
+/* ===== on site: live GPS position ===== */
+#hereBtn{position:absolute;z-index:6;right:10px;top:118px;width:36px;height:36px;border-radius:10px;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;cursor:pointer}
+#hereBtn svg{width:20px;height:20px;fill:var(--blue)}
+#hereBtn.on{background:var(--blue)} #hereBtn.on svg{fill:#fff}
+#hereCard{position:absolute;z-index:7;right:56px;top:72px;width:min(330px,calc(100% - 72px));background:#fff;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:12px 14px;font-size:14px;display:none}
+#hereCard.on{display:block}
+#hereCard h4{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#hereCard .co{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;color:var(--ink)}
+#hereCard .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#hereCard .tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;background:var(--layer2)}
+#hereCard .tag.in{background:#DFF3E4;color:#0E6027}
+#hereCard .tag.out{background:#FFF1D6;color:#8E5A00}
+#hereCard .x{border:0;background:none;font-size:18px;cursor:pointer;color:var(--text2)}
+.me.live{animation:mePulse 2s infinite}
+@keyframes mePulse{0%{box-shadow:0 0 0 0 rgba(26,95,180,.5)}70%{box-shadow:0 0 0 14px rgba(26,95,180,0)}100%{box-shadow:0 0 0 0 rgba(26,95,180,0)}}
+@media (max-width:900px){#hereBtn{top:112px} #hereCard{left:10px;right:10px;width:auto;top:112px}}
 @media print{
   header,#mapwrap,.noprint,.step:not(#tab-result),.stepper,.say,#tabbar{display:none!important}
   .step{display:block!important}
@@ -506,7 +523,7 @@ body.panel-hidden #panelEdge{display:none}
       <button class="opt" id="fileBtn"><svg viewBox="0 0 32 32"><path d="M8 3h11l7 7v19H8z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M12 18h10v2.5H12zm0 5h7v2.5h-7z"/></svg><b>Seller’s KML / KMZ</b><span>From the surveyor or Google Earth</span></button>
     </div>
     <input type="file" id="fileIn" accept=".kml,.kmz,.geojson,.json" hidden>
-    <button class="link" id="gpsBtn">Use my location</button>
+    <button class="link" id="gpsBtn">I’m on the land now: use my GPS</button>
     <div id="siteInfo" class="picked">No land chosen yet.</div>
     <div class="nav"><button class="btn primary lg" id="next1" disabled>Next: the rain <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
     <button class="opt wide" id="cmpOpen" type="button"><svg viewBox="0 0 32 32"><path d="M3 6h12v20H3zm14 0h12v20H17z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M5 20c3-2 5-2 8 0M19 18c3-3 5-3 8 0"/></svg><b>See real floods vs the model</b><span>Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts</span></button>
@@ -585,6 +602,8 @@ body.panel-hidden #panelEdge{display:none}
 </aside>
 
 <section id="mapwrap">
+  <button id="hereBtn" type="button" aria-label="Show where I am now (GPS)" title="Where am I? (GPS)"><svg viewBox="0 0 32 32"><path d="M16 10a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm13 4.5h-2.6A10.5 10.5 0 0 0 17.5 5.6V3h-3v2.6a10.5 10.5 0 0 0-8.9 8.9H3v3h2.6a10.5 10.5 0 0 0 8.9 8.9V29h3v-2.6a10.5 10.5 0 0 0 8.9-8.9H29zM16 23.5a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z"/></svg></button>
+  <div id="hereCard" role="status" aria-live="polite"></div>
   <div id="map"></div>
   <div class="mtool" id="searchbox">
     <label class="sr" for="q">Search a place</label>
@@ -947,9 +966,54 @@ map.on('click', (e) => {
 });
 map.on('dblclick', (e) => { if (S.mode === 'draw') { e.preventDefault(); finishDraw(); } });
 
-$('#gpsBtn').onclick = () => navigator.geolocation?.getCurrentPosition(
-  (p) => { const ll = [p.coords.longitude, p.coords.latitude]; map.flyTo({ center: ll, zoom: 16 }); setSite(ll, null, 'My location'); },
-  () => alert('Could not get your location.'), { enableHighAccuracy: true, timeout: 10000 });
+/* on site: live "you are here" with accuracy, coordinates, and where you are against the plot and the flood */
+const HERE = { id: null, fix: null, mark: null, place: null, first: true };
+function inRing(pt, ring) { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; }
+function distM(a, b) { const k = Math.PI / 180, x = (b[0] - a[0]) * k * Math.cos((a[1] + b[1]) / 2 * k), y = (b[1] - a[1]) * k; return Math.hypot(x, y) * 6371000; }
+function compass(a, b) { const k = Math.PI / 180, ang = Math.atan2((b[0] - a[0]) * Math.cos(a[1] * k), b[1] - a[1]) / k; return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(((ang + 360) % 360) / 45) % 8]; }
+function circleGeo(ll, r) { const pts = []; for (let i = 0; i <= 48; i++) { const a = i / 48 * 2 * Math.PI, dx = r * Math.cos(a), dy = r * Math.sin(a); pts.push([ll[0] + dx / (111320 * Math.cos(ll[1] * Math.PI / 180)), ll[1] + dy / 110540]); } return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] } }; }
+function hereModel(ll) { // ground height and flood water from the last check at this exact spot
+  const M = S.model; if (!M || !S.maxh) return null; const D = M.D, [x, y] = toM(ll[0], ll[1]);
+  const i = Math.floor((x - D.west) / D.cell), j = Math.floor((D.north - y) / D.cell); if (i < 0 || j < 0 || i >= D.N || j >= D.N) return null;
+  const c = j * D.N + i; return { z: M.z[c], h: S.maxh[c], label: S.result?.mainLabel };
+}
+function hereRender() {
+  const f = HERE.fix, card = $('#hereCard'); if (!f) { card.innerHTML = '<h4>Finding you…<button class="x" id="hereX" aria-label="Stop">×</button></h4><div class="helper">Allow location when asked. Outdoors, away from walls, is most accurate.</div>'; $('#hereX').onclick = hereStop; return; }
+  const [lon, lat] = f.ll, plot = S.plot?.type === 'Polygon' ? S.plot.coordinates[0] : null;
+  let rel = '';
+  if (plot) { const inside = inRing(f.ll, plot); const c = centroid(plot); rel = inside ? '<span class="tag in">You are inside the plot</span>' : `<span class="tag out">Outside the plot: ${Math.round(distM(f.ll, c))} m from its centre, which is to your ${compass(f.ll, c)}</span>`; }
+  else if (S.site) { const d = distM(f.ll, S.site); rel = d < Math.max(15, f.acc) ? '<span class="tag in">You are at the chosen spot</span>' : `<span class="tag out">${Math.round(d)} m from the chosen spot, to your ${compass(f.ll, S.site)}</span>`; }
+  const m = hereModel(f.ll);
+  const water = m ? (m.h > 0.05 ? `In the ${esc(m.label || 'storm tested')}: <b>${m.h.toFixed(2)} m of water</b> right where you stand.` : `In the ${esc(m.label || 'storm tested')}: <b>dry</b> right where you stand.`) : '';
+  card.innerHTML = `<h4>You are here<button class="x" id="hereX" aria-label="Stop">×</button></h4>
+    <div class="co">${lat.toFixed(6)}, ${lon.toFixed(6)}</div>
+    <div class="helper">Accurate to about ${Math.round(f.acc)} m${f.alt != null ? ` · GPS height ${Math.round(f.alt)} m` : ''}${m ? ` · ground ${m.z.toFixed(1)} m (model)` : ''}${HERE.place ? ` · ${esc(HERE.place)}` : ''}${f.acc > 20 ? '. Wait a few seconds or step into the open.' : ''}</div>
+    ${rel ? `<div style="margin-top:6px">${rel}</div>` : ''}${water ? `<div style="margin-top:6px">${water}</div>` : ''}
+    <div class="row"><button class="btn sm" id="hereUse">Check this spot</button><button class="btn ghost sm" id="hereCopy">Copy</button><button class="btn ghost sm" id="hereShare">Share</button></div>`;
+  $('#hereX').onclick = hereStop;
+  $('#hereUse').onclick = () => { hereStop(); setSite(f.ll, null, `My GPS spot (±${Math.round(f.acc)} m)`); goStep(1); };
+  const txt = `${lat.toFixed(6)}, ${lon.toFixed(6)} (±${Math.round(f.acc)} m) https://maps.google.com/?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  $('#hereCopy').onclick = async () => { try { await navigator.clipboard.writeText(txt); $('#hereCopy').textContent = 'Copied'; } catch (e) { prompt('Copy:', txt); } };
+  $('#hereShare').onclick = () => navigator.share ? navigator.share({ title: 'My location', text: txt }).catch(() => {}) : window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+}
+function hereStart() {
+  if (!navigator.geolocation) { maji('This device cannot share its location.'); return; }
+  if (HERE.id != null) { hereStop(); return; }
+  HERE.first = true; HERE.fix = null; $('#hereBtn').classList.add('on'); $('#hereCard').classList.add('on'); hereRender();
+  HERE.id = navigator.geolocation.watchPosition((p) => {
+    const ll = [p.coords.longitude, p.coords.latitude]; HERE.fix = { ll, acc: p.coords.accuracy, alt: p.coords.altitude };
+    if (!HERE.mark) { const el = document.createElement('div'); el.className = 'me live'; HERE.mark = new maplibregl.Marker({ element: el }).setLngLat(ll).addTo(map); } else HERE.mark.setLngLat(ll);
+    const src = map.getSource('hereAcc'), fc = { type: 'FeatureCollection', features: [circleGeo(ll, p.coords.accuracy)] };
+    if (src) src.setData(fc); else { map.addSource('hereAcc', { type: 'geojson', data: fc }); map.addLayer({ id: 'hereAcc', type: 'fill', source: 'hereAcc', paint: { 'fill-color': '#1A5FB4', 'fill-opacity': 0.15, 'fill-outline-color': '#1A5FB4' } }); }
+    if (HERE.first) { HERE.first = false; map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 17) });
+      fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=16&lat=${ll[1].toFixed(5)}&lon=${ll[0].toFixed(5)}`).then((r) => r.json()).then((j) => { const a = j.address || {}; HERE.place = [a.suburb || a.neighbourhood || a.village || a.quarter, a.city_district || a.county, a.city || a.town || a.state].filter(Boolean).slice(0, 2).join(', ') || null; hereRender(); }).catch(() => {}); }
+    hereRender();
+  }, (e) => { $('#hereCard').innerHTML = `<h4>Location not available<button class="x" id="hereX" aria-label="Close">×</button></h4><div class="helper">${e.code === 1 ? 'Location is blocked. Allow it for this site in the browser settings, then try again.' : esc(e.message)}</div>`; $('#hereX').onclick = hereStop; navigator.geolocation.clearWatch(HERE.id); HERE.id = null; $('#hereBtn').classList.remove('on'); },
+  { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+}
+function hereStop() { if (HERE.id != null) navigator.geolocation.clearWatch(HERE.id); HERE.id = null; HERE.fix = null; HERE.mark?.remove(); HERE.mark = null; if (map.getLayer('hereAcc')) { map.removeLayer('hereAcc'); map.removeSource('hereAcc'); } $('#hereBtn').classList.remove('on'); $('#hereCard').classList.remove('on'); }
+$('#hereBtn').onclick = hereStart;
+$('#gpsBtn').onclick = () => { if (innerWidth <= 900 && window.sheetTo) sheetTo('peek'); if (HERE.id == null) hereStart(); };
 
 $('#fileBtn').onclick = () => $('#fileIn').click();
 $('#fileIn').onchange = async (e) => {
