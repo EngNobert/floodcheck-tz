@@ -485,6 +485,28 @@ body.panel-hidden #panelEdge{display:none}
 .me.live{animation:mePulse 2s infinite}
 @keyframes mePulse{0%{box-shadow:0 0 0 0 rgba(26,95,180,.5)}70%{box-shadow:0 0 0 14px rgba(26,95,180,0)}100%{box-shadow:0 0 0 0 rgba(26,95,180,0)}}
 @media (max-width:900px){#hereBtn{top:112px} #hereCard{left:10px;right:10px;width:auto;top:112px}}
+
+/* ===== player and legend that stay out of the way on phones ===== */
+#tlMin{display:none;border:0;background:none;width:32px;height:32px;border-radius:50%;cursor:pointer;flex:none;align-items:center;justify-content:center}
+#tlMin svg{width:16px;height:16px;fill:var(--text2)}
+.tlu{display:none}
+@media (max-width:900px){
+  #timeline{left:10px!important;right:10px!important;flex-wrap:nowrap!important;gap:8px!important;padding:4px 6px 4px 4px!important;height:44px;border-radius:999px!important;background:rgba(255,255,255,.94)!important;backdrop-filter:blur(6px)}
+  #timeline #speed{display:none}
+  #playBtn{flex:none;width:36px;height:36px;min-width:36px;padding:0!important;border-radius:50%!important;font-size:0!important;display:flex;align-items:center;justify-content:center}
+  #playBtn::before{content:'';width:0;height:0;border-left:12px solid #fff;border-top:7px solid transparent;border-bottom:7px solid transparent;margin-left:3px}
+  #playBtn[aria-pressed="true"]::before{width:10px;height:13px;border:0;margin:0;background:linear-gradient(90deg,#fff 0 35%,transparent 35% 65%,#fff 65%)}
+  #timeline input[type=range]{min-width:60px}
+  #tlabel{flex:none;font-size:12px;white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+  #tlabel .tlx,#tlabel .tlh{display:none} #tlabel .tlu{display:inline}
+  #tlMin{display:flex}
+  #timeline.mini{right:auto!important;width:auto;padding:4px!important}
+  #timeline.mini input,#timeline.mini #tlabel{display:none}
+  #timeline.mini #tlMin svg{transform:rotate(90deg)}
+  #legend{cursor:pointer;width:auto!important;max-width:170px;padding:6px 10px!important}
+  #legend.min .ramp,#legend.min .lab{display:none}
+  #legend.min b::after{content:' ▸';font-weight:400}
+}
 @media print{
   header,#mapwrap,.noprint,.step:not(#tab-result),.stepper,.say,#tabbar{display:none!important}
   .step{display:block!important}
@@ -644,6 +666,7 @@ body.panel-hidden #panelEdge{display:none}
     <input type="range" id="trange" min="0" max="0" value="0" aria-label="Simulation time">
     <select id="speed" class="inp" style="width:72px;height:32px" aria-label="Speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select>
     <div id="tlabel"></div>
+    <button type="button" id="tlMin" aria-label="Make the player smaller" title="Smaller"><svg viewBox="0 0 32 32"><path d="M6 15h20v3H6z"/></svg></button>
   </div>
 </section>
 </div>
@@ -764,8 +787,10 @@ function makeDomain(lon, lat, sizeKm, N) {
 const cellOf = (D, lon, lat) => { const [x, y] = toM(lon, lat); return [Math.floor((x - D.west) / D.cell), Math.floor((D.north - y) / D.cell)]; };
 
 /* ================= map ================= */
+const PHONE = innerWidth < 900 || matchMedia('(pointer:coarse)').matches;
 const map = new maplibregl.Map({
-  container: 'map', center: [39.25, -6.81], zoom: 11.5, maxPitch: 80, preserveDrawingBuffer: true, attributionControl: { compact: true },
+  container: 'map', center: [39.25, -6.81], zoom: 11.5, maxPitch: PHONE ? 70 : 80, attributionControl: { compact: true },
+  pixelRatio: Math.min(devicePixelRatio || 1, PHONE ? 1.75 : 2), fadeDuration: PHONE ? 0 : 300, maxTileCacheSize: PHONE ? 120 : null, // lighter on phones
   style: {
     version: 8,
     sources: {
@@ -834,9 +859,16 @@ $('#baseBtn').onclick = () => {
 let is3D = false;
 function set3D(on) {
   is3D = on; $('#d3Btn').classList.toggle('on', on);
-  if (on) { map.setTerrain({ source: 'dem', exaggeration: 1.6 }); map.setLayoutProperty('bld3d', 'visibility', 'visible'); map.easeTo({ pitch: 62, bearing: -20, duration: 900 }); }
-  else { map.setTerrain(null); map.setLayoutProperty('bld3d', 'visibility', 'none'); map.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
+  if (on) { map.setTerrain({ source: 'dem', exaggeration: 1.6 }); map.setLayoutProperty('hs', 'visibility', 'none'); map.setLayoutProperty('bld3d', 'visibility', 'visible'); map.easeTo({ pitch: PHONE ? 55 : 62, bearing: -20, duration: 900 }); }
+  else { map.setTerrain(null); map.setLayoutProperty('hs', 'visibility', 'visible'); map.setLayoutProperty('bld3d', 'visibility', 'none'); map.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
 }
+// keep 3D alive: if the phone drops the 3D drawing (low memory) or the terrain is switched off by a style change, put it back
+map.on('webglcontextlost', () => { S.glLost = true; });
+map.on('webglcontextrestored', () => { S.glLost = false; if (is3D) map.setTerrain({ source: 'dem', exaggeration: 1.6 }); if (typeof drawOverlay === 'function' && S.model) drawOverlay(); map.triggerRepaint(); });
+map.on('zoomend', () => { if (is3D && !map.getTerrain()) map.setTerrain({ source: 'dem', exaggeration: 1.6 }); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && is3D) { if (!map.getTerrain()) map.setTerrain({ source: 'dem', exaggeration: 1.6 }); map.triggerRepaint(); } });
+/* grab the map picture right after a frame is drawn (no need to keep every frame in memory) */
+const grabMap = () => new Promise((res) => { map.once('render', () => res(map.getCanvas())); map.triggerRepaint(); });
 $('#d3Btn').onclick = () => set3D(!is3D);
 $('#anal').onchange = () => drawOverlay();
 $('#wstyle').onchange = () => { drawOverlay(); styleBuildings(); };
@@ -2136,7 +2168,7 @@ function renderResults(r, opts = {}) {
   if (!unlocked) { wirePaywall(); return; }
   S.aiHist = [];
   $('#aiBtn').onclick = askAI;
-  $('#printBtn').onclick = () => { try { $('#printmap').src = map.getCanvas().toDataURL('image/jpeg', 0.85); } catch {} setTimeout(() => window.print(), 200); };
+  $('#printBtn').onclick = async () => { try { $('#printmap').src = (await grabMap()).toDataURL('image/jpeg', 0.85); } catch {} setTimeout(() => window.print(), 200); };
   $('#shareBtn').onclick = () => { const u = location.origin + location.pathname + `#@${S.site[1].toFixed(5)},${S.site[0].toFixed(5)}`; navigator.clipboard?.writeText(u); $('#shareBtn').textContent = 'Link copied'; };
 
 }
@@ -2208,16 +2240,19 @@ function showTime(k, rain, series) {
   const pd = ser[k]?.d ?? 0;
   let wetA = 0; const M = S.model; if (M) { for (let c = 0; c < f.h.length; c++) if (f.h[c] > 0.15 && !M.sea[c]) wetA++; wetA *= M.D.dx * M.D.dx / 1e4; }
   const phase = rate > 0 ? 'raining' : pd > 0.05 ? 'water held' : 'draining / dry';
-  $('#tlabel').innerHTML = `Hour <b>${(f.t / 3600).toFixed(1)}</b> · ${phase} · rain <b>${rate.toFixed(0)} mm/h</b> · plot <b>${pd.toFixed(2)} m</b>${pd > 0.05 ? ' (' + body(pd) + ')' : ''} · flooded <b>${wetA.toFixed(1)} ha</b>`;
+  $('#tlabel').innerHTML = `<span class="tlh">Hour </span><b>${(f.t / 3600).toFixed(1)}</b><span class="tlu">h</span><span class="tlx"> · ${phase} · rain <b>${rate.toFixed(0)} mm/h</b></span> · plot <b>${pd.toFixed(2)} m</b><span class="tlx">${pd > 0.05 ? ' (' + body(pd) + ')' : ''} · flooded <b>${wetA.toFixed(1)} ha</b></span>`;
 }
+$('#tlMin').onclick = () => { const m = $('#timeline').classList.toggle('mini'); $('#tlMin').setAttribute('aria-label', m ? 'Show the full player' : 'Make the player smaller'); };
+$('#legend').addEventListener('click', () => { if (innerWidth <= 900) $('#legend').classList.toggle('min'); });
+if (innerWidth <= 900) $('#legend').classList.add('min');
 $('#trange').onchange = () => styleBuildings(S.frames[+$('#trange').value]?.ever);
 $('#trange').oninput = () => { stopPlay(); const k = +$('#trange').value; currentF = S.frames[k]; showTime(k); drawOverlay(); };
 let playTimer = null;
-function stopPlay() { if (playTimer) cancelAnimationFrame(playTimer); playTimer = null; $('#playBtn').textContent = 'Play'; }
+function stopPlay() { if (playTimer) cancelAnimationFrame(playTimer); playTimer = null; $('#playBtn').textContent = 'Play'; $('#playBtn').setAttribute('aria-pressed', 'false'); }
 $('#playBtn').onclick = () => {
   if (playTimer) return stopPlay();
   if (!S.frames.length) return;
-  $('#playBtn').textContent = 'Pause';
+  $('#playBtn').textContent = 'Pause'; $('#playBtn').setAttribute('aria-pressed', 'true');
   let k = +$('#trange').value; if (k >= S.frames.length - 1) k = 0; let last = 0;
   const tick = (ts) => {
     const every = 320 / +$('#speed').value;
@@ -2555,15 +2590,12 @@ async function makeVideo() {
   const site = S.site; map.jumpTo({ center: site, zoom: 15.6 - Math.log2(D.dx * D.N / 1500), pitch: 62, bearing: -30 });
   await new Promise((res) => map.once('idle', res));
   let caption = '', running = true;
-  const draw = () => {
-    if (!running) return;
-    const mc = map.getCanvas(), sc = Math.max(1280 / mc.width, 720 / mc.height), w = mc.width * sc, h = mc.height * sc;
-    g.drawImage(mc, (1280 - w) / 2, (720 - h) / 2, w, h);
+  const snap = () => { const mc = map.getCanvas(), sc = Math.max(1280 / mc.width, 720 / mc.height), w = mc.width * sc, h = mc.height * sc; g.drawImage(mc, (1280 - w) / 2, (720 - h) / 2, w, h);
     g.fillStyle = 'rgba(36,60,148,.92)'; g.fillRect(0, 0, 1280, 56); g.fillStyle = '#8BC741'; g.fillRect(0, 56, 1280, 4);
     g.fillStyle = '#fff'; g.font = '600 24px "IBM Plex Sans", sans-serif'; g.fillText('FloodCheck TZ', 24, 37);
-    g.font = '400 20px "IBM Plex Sans", sans-serif'; g.fillText(caption, 230, 36);
-    requestAnimationFrame(draw);
-  };
+    g.font = '400 20px "IBM Plex Sans", sans-serif'; g.fillText(caption, 230, 36); };
+  map.on('render', snap); // copy each map frame (with the title bar) the moment it is drawn
+  const draw = () => { if (!running) { map.off('render', snap); return; } map.triggerRepaint(); requestAnimationFrame(draw); };
   rec.start(); draw();
   const F = S.frames, n = F.length;
   for (let k = 0; k < n; k++) {
