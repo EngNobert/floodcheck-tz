@@ -1,7 +1,7 @@
 // FloodCheck TZ: the owner's paired Android phone forwards mobile-money SMS here.
 // Auth: x-device-key (pairing key from the admin page; only its SHA-256 is stored).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { parseSms, matches, approve, trustedSender } from "./match.ts";
+import { parseSms, matches, approve, trustedSender, serviceKey, checkBalance, hold } from "./match.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-device-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -24,9 +24,13 @@ Deno.serve(async (req) => {
   if (!body) return json({ error: "Empty SMS" }, 400);
 
   const p = parseSms(body);
-  const row: any = { device_id: dev.id, sender: from, body, amount_tzs: p.amount, payer_name: p.name, payer_phone: p.phone, txn_id: p.txn };
+  const service = serviceKey(from);
+  const row: any = { device_id: dev.id, sender: from, service, body, amount_tzs: p.amount, balance_tzs: p.balance, payer_name: p.name, payer_phone: p.phone, txn_id: p.txn };
   if (!trustedSender(from)) row.result = "ignored: sender is a phone number, not a money service";
   else if (!p.received || !p.amount) row.result = "ignored: not a money-received message";
+  // a fake SMS can copy the sender name "M-PESA", but it cannot know the owner's real balance
+  const chk = row.result ? { trusted: false, why: "" } : await checkBalance(db, dev.id, service, p);
+  row.trusted = chk.trusted;
   const { data: ins, error } = await db.from("floodcheck_sms").insert(row).select("id").maybeSingle();
   if (error) {
     if (String(error.message).includes("duplicate")) return json({ ok: true, result: "already used (same transaction id)" });
@@ -37,7 +41,8 @@ Deno.serve(async (req) => {
   const since = new Date(Date.now() - 48 * 3600e3).toISOString();
   const { data: pend } = await db.from("floodcheck_payments").select("id,ref,plan,amount_tzs,payer_name,payer_phone").eq("status", "pending").gte("created_at", since).order("created_at");
   const hit = (pend ?? []).find((x: any) => matches(x, p));
-  if (!hit) { await db.from("floodcheck_sms").update({ result: "no matching request yet" }).eq("id", ins!.id); return json({ ok: true, result: "No matching request yet (kept for 6 h)", parsed: p }); }
+  if (!hit) { await db.from("floodcheck_sms").update({ result: "no matching request yet" + (chk.trusted ? "" : " (not verified: " + chk.why + ")") }).eq("id", ins!.id); return json({ ok: true, result: "No matching request yet (kept for 6 h)", parsed: p }); }
+  if (!chk.trusted) { await hold(db, hit, ins!.id, chk.why); return json({ ok: true, result: `Held for your approval: ${hit.ref} – ${hit.payer_name}. ${chk.why}`, parsed: p }); }
   const ok = await approve(db, hit, ins!.id, "sms");
   return json({ ok: true, result: ok ? `Approved ${hit.ref} – ${hit.payer_name}` : "Already approved", parsed: p });
 });

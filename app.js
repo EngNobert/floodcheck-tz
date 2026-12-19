@@ -1,3 +1,4 @@
+(() => {
 'use strict';
 /* ================= config ================= */
 const SB_URL = 'https://jiswpvhvxtngcwfzccwp.supabase.co';
@@ -1794,7 +1795,7 @@ const SAMPLE = {"score":77,"level":"very high","why":["Water over ankle height r
 SAMPLE.plotSeries = Array.from({ length: 109 }, (_, k) => ({ t: k * 300, d: k < 29 ? 0 : k < 33 ? 0.02 * (k - 28) : Math.min(0.59, 0.18 + (k - 33) * 0.0095) }));
 const PAY_PHONE = '0695738861';
 const PLANS_DEFAULT = [{ code: 'single', name: 'One plot report', amount_tzs: 10000, reports: 1, days: 30 }, { code: 'pack3', name: '3 plot reports', amount_tzs: 20000, reports: 3, days: 60 }, { code: 'pro30', name: 'Unlimited for 30 days', amount_tzs: 30000, reports: null, days: 30 }];
-S.plans = PLANS_DEFAULT; S.unlocked = JSON.parse(localStorage.getItem('fc-unlocked') || '{}');
+S.plans = PLANS_DEFAULT; S.unlocked = {}; localStorage.removeItem('fc-unlocked'); // which plots are paid for comes only from the server
 S.pay = JSON.parse(localStorage.getItem('fc-pay') || 'null');
 sb?.from('floodcheck_plans').select('code,name,amount_tzs,reports,days').order('sort').then(({ data }) => { if (data?.length) S.plans = data; });
 const tzs = (n) => 'TSh ' + Number(n).toLocaleString('en-US');
@@ -1814,6 +1815,7 @@ function paywallHTML() {
     <div class="row" style="margin:16px 0"><button class="btn ghost sm" id="sampleBtn">See a sample report</button></div>
     ${active ? `<div class="note ok">Your plan is active${st.reports_left != null ? ` — ${st.reports_left} report${st.reports_left === 1 ? '' : 's'} left` : ''}${st.expires_at ? `, until ${new Date(st.expires_at).toLocaleDateString()}` : ''}.</div>
       <button class="btn go lg" id="unlockBtn">Open full report for this plot${st.reports_left != null ? ' (uses 1 report)' : ''}</button>`
+    : st && st.status === 'pending' && st.checking ? `<div class="note warn">Your payment message for <b>${esc(st.ref)}</b> arrived and is being checked by hand. This usually takes a few hours. <button class="btn ghost sm" id="waitBtn">Check now</button></div>`
     : st && st.status === 'pending' ? `<div class="note warn">Waiting for your payment <b>${esc(st.ref)}</b> to arrive. <button class="btn ghost sm" id="waitBtn">Check now</button></div>`
     : `<div class="kpis" style="grid-template-columns:1fr">${S.plans.map((p, i) => `<button class="kpi plan" data-plan="${esc(p.code)}" style="text-align:left;border:0;cursor:pointer">
         <div class="k">${esc(p.name)}${i === 1 ? ' <span class="tag info">Popular</span>' : ''}</div><div class="v">${tzs(p.amount_tzs)}</div>
@@ -1833,15 +1835,21 @@ function openSample() { renderResults(SAMPLE, { sample: true, btype: 'house' });
 async function refreshPay() {
   if (!S.pay) return null;
   try { S.payStatus = await payApi('status', { token: S.pay.token }); } catch (e) { if (/Unknown token/.test(e.message)) { S.pay = null; localStorage.removeItem('fc-pay'); } }
+  setUnlocked(S.payStatus);
   return S.payStatus;
+}
+function setUnlocked(st) {
+  const k = plotKey(), was = !!S.unlocked[k];
+  S.unlocked = Object.fromEntries((st?.unlocked_plots || []).map((x) => [x, 1]));
+  if (S.result && !$('#results').hidden && was !== !!S.unlocked[k]) renderResults(S.result);
 }
 async function unlockPlot() {
   const k = plotKey(); $('#unlockBtn').disabled = true;
   try {
     const j = await payApi('unlock', { token: S.pay.token, plot: k });
     if (!j.ok) throw new Error(j.error || 'Not unlocked');
-    S.payStatus = j; S.unlocked[k] = 1; localStorage.setItem('fc-unlocked', JSON.stringify(S.unlocked));
-    renderResults(S.result);
+    S.payStatus = j; setUnlocked(j);
+    if (!S.unlocked[k]) throw new Error('Not unlocked');
   } catch (e) { alert(e.message); $('#unlockBtn').disabled = false; }
 }
 let payPoll = null;
@@ -2362,12 +2370,12 @@ function admPayHTML(d) {
   const tag = (s) => `<span class="tag ${s === 'approved' ? 'low' : s === 'pending' ? 'moderate' : 'vhigh'}">${esc(s)}</span>`;
   return `<h3 class="h3" style="font-size:16px;margin:32px 0 8px">Payments</h3>
   <table class="dt"><thead><tr><th>When</th><th>Ref</th><th>Name / phone</th><th class="n">TSh</th><th>Status</th><th></th></tr></thead><tbody>
-  ${d.payments.map((p) => `<tr data-pid="${esc(p.id)}"><td>${new Date(p.created_at).toLocaleString()}</td><td class="mono">${esc(p.ref)}</td><td>${esc(p.payer_name)}<div class="helper">${esc(p.payer_phone)}</div></td><td class="n">${Number(p.amount_tzs).toLocaleString()}</td><td>${tag(p.status)}<div class="helper">${p.approved_by ? 'by ' + esc(p.approved_by) : ''}${p.reports_left != null ? ' · ' + p.reports_left + ' left' : ''}</div></td>
+  ${d.payments.map((p) => `<tr data-pid="${esc(p.id)}"><td>${new Date(p.created_at).toLocaleString()}</td><td class="mono">${esc(p.ref)}</td><td>${esc(p.payer_name)}<div class="helper">${esc(p.payer_phone)}</div></td><td class="n">${Number(p.amount_tzs).toLocaleString()}</td><td>${tag(p.status)}<div class="helper">${p.approved_by ? 'by ' + esc(p.approved_by) : ''}${p.reports_left != null ? ' · ' + p.reports_left + ' left' : ''}</div>${p.status === 'pending' && p.hold_reason ? `<div class="helper" style="color:#b28600"><b>Check by hand:</b> ${esc(p.hold_reason)}. Open your M-Pesa / Airtel app: approve only if the money is really there.</div>` : ''}</td>
     <td style="white-space:nowrap">${p.status === 'pending' ? '<button class="btn ghost sm" data-pa="ok">Approve</button><button class="btn ghost sm" data-pa="no" style="color:#da1e28">Reject</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="helper">No payments yet.</td></tr>'}
   </tbody></table>
   <h3 class="h3" style="font-size:16px;margin:32px 0 8px">Payment SMS received by your phone</h3>
   <table class="dt"><thead><tr><th>When</th><th>From</th><th>Read as</th><th>Result</th></tr></thead><tbody>
-  ${d.sms.map((m) => `<tr><td>${new Date(m.created_at).toLocaleString()}</td><td>${esc(m.sender)}</td><td>${m.amount_tzs ? 'TSh ' + Number(m.amount_tzs).toLocaleString() : '—'} · ${esc(m.payer_name || '?')} · ${esc(m.payer_phone || '?')}</td><td>${esc(m.result || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="helper">None yet.</td></tr>'}
+  ${d.sms.map((m) => `<tr data-sid="${+m.id}"><td>${new Date(m.created_at).toLocaleString()}</td><td>${esc(m.sender)}</td><td>${m.amount_tzs ? 'TSh ' + Number(m.amount_tzs).toLocaleString() : '—'} · ${esc(m.payer_name || '?')} · ${esc(m.payer_phone || '?')}</td><td>${m.balance_tzs != null ? `<div class="helper">Balance TSh ${Number(m.balance_tzs).toLocaleString()} · ${m.trusted ? 'verified' : 'not verified'}</div>` : ''}${esc(m.result || '')}${m.balance_tzs != null && !m.trusted ? ' <button class="btn ghost sm" data-st>This is real</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="helper">None yet.</td></tr>'}
   </tbody></table>
   <h3 class="h3" style="font-size:16px;margin:32px 0 8px">Phones that approve payments</h3>
   ${d.new_device_key ? `<div class="note ok">Pairing key — type it into the FloodCheck Pay app now. It is shown only once:<div class="mono" style="font-size:20px;margin-top:8px;user-select:all">${esc(d.new_device_key)}</div></div>` : ''}
@@ -2387,8 +2395,9 @@ function admPayHTML(d) {
 function wireAdmPay(d) {
   document.querySelectorAll('tr[data-pid] button').forEach((b) => b.onclick = () => {
     const id = b.closest('tr').dataset.pid, ok = b.dataset.pa === 'ok';
-    if (confirm(ok ? 'Approve this payment by hand? Only do this if the money is in your account.' : 'Reject this payment request?')) admDo(ok ? 'pay_approve' : 'pay_reject', { id });
+    if (confirm(ok ? 'Approve this payment by hand? Only do this if you SEE the money in your M-Pesa / Airtel app (not just an SMS: SMS can be faked).' : 'Reject this payment request?')) admDo(ok ? 'pay_approve' : 'pay_reject', { id });
   });
+  document.querySelectorAll('tr[data-sid] button[data-st]').forEach((b) => b.onclick = () => { if (confirm('Mark this SMS as real? Only do this if your M-Pesa / Airtel app shows exactly this balance. Its balance becomes the starting point for checking the next payments.')) admDo('sms_trust', { id: +b.closest('tr').dataset.sid }); });
   document.querySelectorAll('tr[data-did] button').forEach((b) => b.onclick = () => { if (confirm('Revoke this phone? It will stop approving payments.')) admDo('device_revoke', { id: b.closest('tr').dataset.did }); });
   document.querySelectorAll('tr[data-rid] button[data-rh]').forEach((b) => b.onclick = () => admDo('report_hide', { id: b.closest('tr').dataset.rid, hidden: b.dataset.rh === '1' }));
   document.querySelectorAll('tr[data-rid] button[data-rd]').forEach((b) => b.onclick = () => { if (confirm('Delete this report and its photo for good?')) admDo('report_delete', { id: b.closest('tr').dataset.rid }); });
@@ -2400,3 +2409,4 @@ async function admDo(action, extra) {
 }
 
 readHash();
+})();

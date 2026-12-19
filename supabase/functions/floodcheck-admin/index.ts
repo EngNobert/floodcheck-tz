@@ -66,8 +66,8 @@ Deno.serve(async (req) => {
     const [{ data }, { data: log }, { data: pays }, { data: sms }, { data: devs }, { data: reps }] = await Promise.all([
       db.from("floodcheck_ai_providers").select(COLS).order("priority"),
       db.from("floodcheck_ai_log").select("ok").gte("created_at", since).limit(5000),
-      db.from("floodcheck_payments").select("id,created_at,ref,plan,amount_tzs,payer_name,payer_phone,status,approved_at,approved_by,reports_left,expires_at").order("created_at", { ascending: false }).limit(60),
-      db.from("floodcheck_sms").select("id,created_at,sender,amount_tzs,payer_name,payer_phone,txn_id,result").order("created_at", { ascending: false }).limit(30),
+      db.from("floodcheck_payments").select("id,created_at,ref,plan,amount_tzs,payer_name,payer_phone,status,approved_at,approved_by,reports_left,expires_at,hold_reason").order("created_at", { ascending: false }).limit(60),
+      db.from("floodcheck_sms").select("id,created_at,sender,amount_tzs,balance_tzs,trusted,payer_name,payer_phone,txn_id,result").order("created_at", { ascending: false }).limit(30),
       db.from("floodcheck_devices").select("id,created_at,label,revoked,last_seen_at").order("created_at", { ascending: false }),
       db.from("floodcheck_reports").select("id,created_at,lat,lon,depth_level,year,note,photo_path,hidden").order("created_at", { ascending: false }).limit(40),
     ]);
@@ -115,9 +115,13 @@ Deno.serve(async (req) => {
     if (act === "pay_approve") {
       const { data: p } = await db.from("floodcheck_payments").select("*").eq("id", String(b.id)).maybeSingle(); if (!p) throw new Error("Not found");
       const { data: plan } = await db.from("floodcheck_plans").select("*").eq("code", p.plan).maybeSingle();
-      await db.from("floodcheck_payments").update({ status: "approved", approved_at: new Date().toISOString(), approved_by: u.user.email, reports_left: plan?.reports ?? null, expires_at: new Date(Date.now() + (plan?.days ?? 30) * 86400e3).toISOString() }).eq("id", p.id);
+      const { data: held } = await db.from("floodcheck_sms").select("id").eq("matched_payment", p.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      await db.from("floodcheck_payments").update({ status: "approved", approved_at: new Date().toISOString(), approved_by: u.user.email, hold_reason: null, sms_id: held?.id ?? p.sms_id ?? null, reports_left: plan?.reports ?? null, expires_at: new Date(Date.now() + (plan?.days ?? 30) * 86400e3).toISOString() }).eq("id", p.id);
+      // the owner saw the money in the account: that SMS's balance becomes the new trusted starting point
+      if (held) await db.from("floodcheck_sms").update({ trusted: true, result: "approved by hand " + p.ref }).eq("id", held.id);
       return await list();
     }
+    if (act === "sms_trust") { await db.from("floodcheck_sms").update({ trusted: true }).eq("id", Number(b.id)).not("balance_tzs", "is", null); return await list(); }
     if (act === "pay_reject") { await db.from("floodcheck_payments").update({ status: "rejected", approved_by: u.user.email }).eq("id", String(b.id)); return await list(); }
     // phones that forward SMS
     if (act === "device_pair") {
@@ -126,6 +130,7 @@ Deno.serve(async (req) => {
       if (error) throw error;
       return await list({ new_device_key: key });
     }
+    // flood reports from the public: hide, show again, or delete (with the photo)
     if (act === "report_hide") { await db.from("floodcheck_reports").update({ hidden: !!b.hidden }).eq("id", String(b.id)); return await list(); }
     if (act === "report_delete") {
       const { data: r } = await db.from("floodcheck_reports").select("photo_path").eq("id", String(b.id)).maybeSingle();

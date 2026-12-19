@@ -17,9 +17,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import org.json.JSONObject;
 
-/** One screen: pair the phone, test the connection, see what was approved. */
+/** Main screen: pair the phone, test the connection, see what was approved, open Admin. */
 public class MainActivity extends Activity {
-    private static final int BLUE = Color.rgb(0x24, 0x3C, 0x94), GREEN = Color.rgb(0x8B, 0xC7, 0x41);
+    // FloodCheck logo colours only
+    static final int NAVY = Color.rgb(0x0B, 0x3C, 0x7A), BLUE = Color.rgb(0x1A, 0x5F, 0xB4), SKY = Color.rgb(0x7D, 0xB8, 0xE2);
     private TextView status, log;
     private EditText key;
 
@@ -29,17 +30,18 @@ public class MainActivity extends Activity {
         int pad = dp(16); col.setPadding(pad, pad, pad, pad);
 
         TextView bar = new TextView(this); bar.setText("FloodCheck Pay"); bar.setTextColor(Color.WHITE); bar.setTextSize(20);
-        bar.setTypeface(Typeface.DEFAULT_BOLD); bar.setBackgroundColor(BLUE); bar.setPadding(pad, pad, pad, pad);
+        bar.setTypeface(Typeface.DEFAULT_BOLD); bar.setBackgroundColor(NAVY); bar.setPadding(pad, pad, pad, pad);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.addView(bar);
-        TextView rule = new TextView(this); rule.setBackgroundColor(GREEN); root.addView(rule, new LinearLayout.LayoutParams(-1, dp(3)));
+        TextView rule = new TextView(this); rule.setBackgroundColor(SKY); root.addView(rule, new LinearLayout.LayoutParams(-1, dp(3)));
 
-        col.addView(text("This phone reads mobile-money \"money received\" messages and approves FloodCheck reports automatically when the name, number and amount match a request on the website.\n\nOnly payment messages from M-Pesa, Airtel Money, Mixx, HaloPesa and similar are sent. Personal SMS never leave the phone.", 15, Color.DKGRAY));
+        col.addView(text("This phone reads mobile-money \"money received\" messages and approves FloodCheck reports automatically when the name, number and amount match a request on the website, and the new balance adds up. Anything that does not add up waits for you under Admin.\n\nOnly payment messages from M-Pesa, Airtel Money, Mixx, HaloPesa and similar are sent. Personal SMS never leave the phone.", 15, Color.DKGRAY));
         col.addView(text("Pairing key (from the website admin page → Pair a phone)", 13, Color.GRAY));
         key = new EditText(this); key.setHint("FC-XXXX-XXXX-XXXX-XXXX"); key.setSingleLine(true);
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         key.setText(Fwd.prefs(this).getString("key", ""));
         col.addView(key);
         col.addView(button("Save and test connection", BLUE, Color.WHITE, v -> saveAndTest()));
+        col.addView(button("Admin: approve payments, phones, reports", NAVY, Color.WHITE, v -> startActivity(new android.content.Intent(this, AdminActivity.class))));
         col.addView(button("Send waiting messages again", Color.rgb(0x39, 0x39, 0x39), Color.WHITE, v -> retry()));
         status = text("", 15, BLUE); status.setTypeface(Typeface.DEFAULT_BOLD); col.addView(status);
         col.addView(text("Activity", 13, Color.GRAY));

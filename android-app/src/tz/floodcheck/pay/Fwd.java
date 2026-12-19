@@ -3,6 +3,8 @@ package tz.floodcheck.pay;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Intent;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -60,7 +62,7 @@ final class Fwd {
         try {
             String r = post(c, p);
             log(c, "✔ " + from + ": " + r);
-            if (r.startsWith("Approved")) notify(c, "Payment approved", r);
+            alert(c, r);
             flush(c);
             return r;
         } catch (Exception e) {
@@ -81,7 +83,7 @@ final class Fwd {
             JSONArray a = new JSONArray(prefs(c).getString("queue", "[]")), left = new JSONArray();
             for (int i = 0; i < a.length(); i++) {
                 JSONObject p = a.getJSONObject(i);
-                try { String r = post(c, p); sent++; log(c, "✔ (retry) " + p.optString("from") + ": " + r); if (r.startsWith("Approved")) notify(c, "Payment approved", r); }
+                try { String r = post(c, p); sent++; log(c, "✔ (retry) " + p.optString("from") + ": " + r); alert(c, r); }
                 catch (Exception e) { left.put(p); }
             }
             prefs(c).edit().putString("queue", left.toString()).apply();
@@ -99,14 +101,27 @@ final class Fwd {
         prefs(c).edit().putString("log", all).apply();
     }
 
-    static void notify(Context c, String title, String text) {
+    /** Tell the owner what the server decided: approved, or held for a check by hand. */
+    static void alert(Context c, String r) {
+        if (r.startsWith("Approved")) notify(c, "Payment approved", r, false);
+        else if (r.startsWith("Held")) notify(c, "Payment needs your check", r, true);
+    }
+
+    static void notify(Context c, String title, String text) { notify(c, title, text, false); }
+
+    static void notify(Context c, String title, String text, boolean openAdmin) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(new NotificationChannel("pay", "Payments", NotificationManager.IMPORTANCE_DEFAULT));
             b = new Notification.Builder(c, "pay");
         } else b = new Notification.Builder(c);
-        b.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(text).setAutoCancel(true);
+        b.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(text).setAutoCancel(true)
+         .setStyle(new Notification.BigTextStyle().bigText(text));
+        if (openAdmin) {
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            b.setContentIntent(PendingIntent.getActivity(c, 7, new Intent(c, AdminActivity.class), fl));
+        }
         try { nm.notify((int) (System.currentTimeMillis() % 100000), b.build()); } catch (SecurityException ignored) {}
     }
 }
