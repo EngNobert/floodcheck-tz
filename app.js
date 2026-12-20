@@ -1393,7 +1393,7 @@ function structuresHTML(r) {
 }
 /* ================= rendering results ================= */
 function renderResults(r, opts = {}) {
-  const sw = S.lang === 'sw', lv = LV[r.level], unlocked = !opts.sample && !!S.unlocked[plotKey()];
+  const sw = S.lang === 'sw', lv = LV[r.level];
   const freq = r.freqT ? (sw ? `kila miaka ${r.freqT}` : `about every ${r.freqT} years`) : (sw ? 'mara chache sana' : 'rarely (not in 100-yr storm)');
   const d = r.mainStats.p90;
   const sentence = sw
@@ -1408,11 +1408,10 @@ function renderResults(r, opts = {}) {
     <div class="verdict ${lv[0]}">
       <span class="tag ${lv[0]}">${sw ? 'Alama' : 'Score'} ${r.score}/100</span>
       <div class="big">${sw ? lv[2] : lv[1]}</div>
-      <p>${opts.sample || unlocked ? sentence : (sw ? 'Ripoti kamili inaonyesha kina cha maji, mara ngapi hujaa, muda maji yanakaa na jinsi ya kujenga.' : 'The full report shows how deep the water gets, how often it floods, how long it stays and how to build here.')}</p>
+      <p>${sentence}</p>
     </div>
     ${monthlyFloodHTML(r)}
     ${!opts.sample ? mitigationHTML(r) + structuresHTML(r) + validateHTML(r) : ''}
-    ${!opts.sample && !unlocked ? '<p class="helper noprint" style="margin-top:12px">Watch the free live simulation on the map. Press Play to replay it, or make a 3D video.</p><div class="row noprint"><button class="btn tertiary sm" id="vidBtn">Make 3D video</button></div>' : ''}
   </div>`;
   const full = `
   <div class="sec">
@@ -1467,16 +1466,15 @@ function renderResults(r, opts = {}) {
     </div>
     <div class="helper" style="margin-top:12px">Model: ${r.D.N}×${r.D.N} cells of ${fmt(r.D.dx, 0)} m over ${fmt(r.D.dx * r.D.N / 1000, 1)} km, ${r.osmCount} OSM features, ${fmt(r.secs, 0)} s. Screening estimate only.</div>
   </div>`}`;
-  if (opts.sample) { $('#sampleBody').innerHTML = verdict + full + '<div class="sec"><div class="note">This is an example to show what a paid report contains. Your own report is made for your plot and your building plan.</div></div>'; return; }
+  if (opts.sample) { $('#sampleBody').innerHTML = verdict + full + '<div class="sec"><div class="note">This is an example report. Your own report is made for your plot and your building plan.</div></div>'; return; }
   $('#results').hidden = false;
   if (!opts.sample) $('#steps').hidden = true;
   if (!opts.sample) maji(`<b>${sw ? lv[2] : lv[1]}.</b> ${r.level === 'low' ? 'Good news: the water mostly stays away from this plot.' : r.level === 'moderate' ? 'It can get wet here. You can build, with care.' : 'This plot takes water in big storms. Think carefully before you buy.'} Press <b>Play</b> on the map to watch the storm hour by hour. Below I explain why, and how to protect it.`);
-  $('#results').innerHTML = verdict + (unlocked ? full : paywallHTML());
+  $('#results').innerHTML = verdict + full;
   $('#vidBtn') && ($('#vidBtn').onclick = makeVideo);
   wireValidate(r); wireMitigation(r);
   $('#aiAdd') && ($('#aiAdd').onclick = () => { S.extraBld = [...(S.extraBld || []), ...S.aiBld.map((a) => ({ rings: a.rings, h: 4, ai: true }))]; S.aiBld = []; showAiBld(); runAssessment(); });
   $('#aiNo') && ($('#aiNo').onclick = () => { S.aiBld = []; showAiBld(); renderResults(S.result); });
-  if (!unlocked) { wirePaywall(); return; }
   S.aiHist = [];
   $('#aiBtn').onclick = askAI;
   $('#printBtn').onclick = async () => { try { $('#printmap').src = (await grabMap()).toDataURL('image/jpeg', 0.85); } catch {} setTimeout(() => window.print(), 200); };
@@ -1605,7 +1603,7 @@ async function askAI() {
   const q = $('#aiQ').value.trim() || 'Give me your full assessment of this plot and design advice for what I plan to build.';
   $('#aiBtn').disabled = true; $('#aiOut').innerHTML = '<span class="helper">The AI engineer is reading the model results…</span>';
   try {
-    const res = await fetch(SB_URL + '/functions/v1/floodcheck-ai', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ site: siteSummary(r), question: q, lang: S.lang, history: S.aiHist, token: S.pay?.token, plot: plotKey() }) });
+    const res = await fetch(SB_URL + '/functions/v1/floodcheck-ai', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ site: siteSummary(r), question: q, lang: S.lang, history: S.aiHist, plot: plotKey() }) });
     const j = await res.json();
     if (!res.ok) throw new Error(j.error || 'AI not available');
     S.aiHist.push({ role: 'user', content: q }, { role: 'assistant', content: j.answer });
@@ -1790,112 +1788,12 @@ function exportKML(kmz) {
   const z = new JSZip(); z.file('doc.kml', kml); z.generateAsync({ type: 'blob', mimeType: 'application/vnd.google-earth.kmz' }).then((b) => save(b, '.kmz'));
 }
 
-/* ================= paid report ================= */
+/* ================= sample report ================= */
 const SAMPLE = {"score":77,"level":"very high","why":["Water over ankle height reaches the plot in a 1-in-50-year storm.","The land is only 0.0 m above the nearest stream or drain line — it sits in the flood plain.","There is a low spot on or next to the plot where water can stand (2.5 m deep hollow).","A stream, drain or water line is about 12 m away."],"designDepth":0.59,"mainStats":{"p90":0.59,"hours":6.3,"wetShare":1},"scan":[{"T":2,"p90":0,"hours":0,"P24":85},{"T":10,"p90":0.01,"hours":0,"P24":140},{"T":25,"p90":0.07,"hours":0,"P24":170},{"T":50,"p90":0.26,"hours":6.6,"P24":195},{"T":100,"p90":0.59,"hours":6.3,"P24":220}],"freqT":50,"handPlot":0,"depPlot":2.53,"dStream":12,"elev":2,"nearRep":[],"clim":{"source":"ERA5 1991–2025 (Open-Meteo), Gumbel fit ×1.3, not below coastal Tanzania design values","maxDay":{"v":101.6,"d":"2008-11-05"},"monthly":[62,59,151,224,126,35,20,23,24,57,93,97]},"mainInflow":[{"peak":130,"A":22.2},{"peak":12,"A":0.5}],"mainLabel":"1-in-100-year storm","mainTotal":139,"mainT":100,"durH":6,"simHours":9,"mainRain":[1.49,1.57,1.65,1.75,1.86,1.99,2.15,2.35,2.59,2.92,3.36,4.02,5.15,7.68,42.67,10.97,6.11,4.5,3.65,3.12,2.74,2.46,2.25,2.07,1.92,1.8,1.7,1.61,1.53,1.46,1.43,1.4,1.37,1.34,1.31,1.29],"osmCount":3788,"D":{"N":128,"dx":11.7},"secs":114,"name":"Example: Jangwani valley, Dar es Salaam","retain":{"kind":"stays","hours":3},"upCount":2};
 SAMPLE.plotSeries = Array.from({ length: 109 }, (_, k) => ({ t: k * 300, d: k < 29 ? 0 : k < 33 ? 0.02 * (k - 28) : Math.min(0.59, 0.18 + (k - 33) * 0.0095) }));
-const PAY_PHONE = '0695738861';
-const PLANS_DEFAULT = [{ code: 'single', name: 'One plot report', amount_tzs: 10000, reports: 1, days: 30 }, { code: 'pack3', name: '3 plot reports', amount_tzs: 20000, reports: 3, days: 60 }, { code: 'pro30', name: 'Unlimited for 30 days', amount_tzs: 30000, reports: null, days: 30 }];
-S.plans = PLANS_DEFAULT; S.unlocked = {}; localStorage.removeItem('fc-unlocked'); // which plots are paid for comes only from the server
-S.pay = JSON.parse(localStorage.getItem('fc-pay') || 'null');
-sb?.from('floodcheck_plans').select('code,name,amount_tzs,reports,days').order('sort').then(({ data }) => { if (data?.length) S.plans = data; });
-const tzs = (n) => 'TSh ' + Number(n).toLocaleString('en-US');
+localStorage.removeItem('fc-unlocked'); localStorage.removeItem('fc-pay'); // the site is free now: no payments
 const plotKey = () => S.site ? `${S.site[1].toFixed(3)},${S.site[0].toFixed(3)}` : '';
-async function payApi(action, extra = {}) {
-  const r = await fetch(SB_URL + '/functions/v1/floodcheck-pay', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ action, ...extra }) });
-  const j = await r.json().catch(() => ({ error: 'Bad response' })); if (!r.ok && r.status !== 402) throw new Error(j.error || 'Error ' + r.status); return j;
-}
-function paywallHTML() {
-  const st = S.payStatus;
-  const active = st && st.status === 'approved';
-  const what = ['Water depth on your plot for 5 storm sizes (1 in 2 to 1 in 100 years)', 'How often it floods and how long water stays', 'Hour-by-hour rain and water chart', 'Why: streams, low spots, neighbours’ reports', 'Floor height and foundation advice for your building', 'Ask the AI flood engineer anything about this plot', 'Save as PDF to show the seller, bank or engineer'];
-  return `<div class="sec noprint" id="paywall">
-    <div class="eyebrow">Full report</div>
-    <h3 class="h3">Know exactly what you are <b>buying</b></h3>
-    <ul class="reasons">${what.map((w) => `<li>${w}</li>`).join('')}</ul>
-    <div class="row" style="margin:16px 0"><button class="btn ghost sm" id="sampleBtn">See a sample report</button></div>
-    ${active ? `<div class="note ok">Your plan is active${st.reports_left != null ? ` — ${st.reports_left} report${st.reports_left === 1 ? '' : 's'} left` : ''}${st.expires_at ? `, until ${new Date(st.expires_at).toLocaleDateString()}` : ''}.</div>
-      <button class="btn go lg" id="unlockBtn">Open full report for this plot${st.reports_left != null ? ' (uses 1 report)' : ''}</button>`
-    : st && st.status === 'pending' && st.checking ? `<div class="note warn">Your payment message for <b>${esc(st.ref)}</b> arrived and is being checked by hand. This usually takes a few hours. <button class="btn ghost sm" id="waitBtn">Check now</button></div>`
-    : st && st.status === 'pending' ? `<div class="note warn">Waiting for your payment <b>${esc(st.ref)}</b> to arrive. <button class="btn ghost sm" id="waitBtn">Check now</button></div>`
-    : `<div class="kpis" style="grid-template-columns:1fr">${S.plans.map((p, i) => `<button class="kpi plan" data-plan="${esc(p.code)}" style="text-align:left;border:0;cursor:pointer">
-        <div class="k">${esc(p.name)}${i === 1 ? ' <span class="tag info">Popular</span>' : ''}</div><div class="v">${tzs(p.amount_tzs)}</div>
-        <div class="s">${p.reports == null ? `Every plot you check for ${p.days} days — for agents, engineers, developers` : `${p.reports} full report${p.reports > 1 ? 's' : ''}, use within ${p.days} days`}</div></button>`).join('')}</div>
-      <div class="helper">Pay by M-Pesa, Airtel Money, Mixx by Yas or HaloPesa to <b>${PAY_PHONE}</b>. Approved automatically when your payment arrives.</div>`}
-    ${S.pay ? '' : '<div class="row" style="margin-top:12px"><button class="btn ghost sm" id="havePaid">I already paid on this phone</button></div>'}
-  </div>`;
-}
-function wirePaywall() {
-  $('#sampleBtn') && ($('#sampleBtn').onclick = openSample);
-  document.querySelectorAll('.plan').forEach((b) => b.onclick = () => openPay(b.dataset.plan));
-  $('#unlockBtn') && ($('#unlockBtn').onclick = unlockPlot);
-  $('#waitBtn') && ($('#waitBtn').onclick = () => openPay(null, true));
-  $('#havePaid') && ($('#havePaid').onclick = () => openPay(null, true));
-}
 function openSample() { renderResults(SAMPLE, { sample: true, btype: 'house' }); openModal('sampleModal'); }
-async function refreshPay() {
-  if (!S.pay) return null;
-  try { S.payStatus = await payApi('status', { token: S.pay.token }); } catch (e) { if (/Unknown token/.test(e.message)) { S.pay = null; localStorage.removeItem('fc-pay'); } }
-  setUnlocked(S.payStatus);
-  return S.payStatus;
-}
-function setUnlocked(st) {
-  const k = plotKey(), was = !!S.unlocked[k];
-  S.unlocked = Object.fromEntries((st?.unlocked_plots || []).map((x) => [x, 1]));
-  if (S.result && !$('#results').hidden && was !== !!S.unlocked[k]) renderResults(S.result);
-}
-async function unlockPlot() {
-  const k = plotKey(); $('#unlockBtn').disabled = true;
-  try {
-    const j = await payApi('unlock', { token: S.pay.token, plot: k });
-    if (!j.ok) throw new Error(j.error || 'Not unlocked');
-    S.payStatus = j; setUnlocked(j);
-    if (!S.unlocked[k]) throw new Error('Not unlocked');
-  } catch (e) { alert(e.message); $('#unlockBtn').disabled = false; }
-}
-let payPoll = null;
-function openPay(plan, waiting) {
-  const p = S.plans.find((x) => x.code === plan);
-  clearInterval(payPoll);
-  if (waiting || !p) { openModal('payModal'); return payWait(); }
-  $('#payBody').innerHTML = `
-    <div class="verdict" style="margin-bottom:16px"><div class="eyebrow">${esc(p.name)}</div><div class="big">${tzs(p.amount_tzs)}</div></div>
-    <ol style="padding-left:20px;margin:0 0 16px">
-      <li>Fill in the name and number you will pay from, then press <b>Continue</b>.</li>
-      <li>Send <b>${tzs(p.amount_tzs)}</b> to <b>${PAY_PHONE}</b> by M-Pesa, Airtel Money, Mixx by Yas or HaloPesa.</li>
-      <li>Your report opens by itself when the payment arrives — usually within 2 minutes.</li></ol>
-    <div class="field"><label class="lbl" for="payName">Full name on your mobile money account</label><input class="inp" id="payName" autocomplete="name" maxlength="80" placeholder="e.g. Asha Juma Mwinyi"></div>
-    <div class="field"><label class="lbl" for="payPhone">Phone number you pay from</label><input class="inp" id="payPhone" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="07xx xxx xxx"><div class="helper">We match the payment message by this name and number. Use exactly the name the network shows.</div></div>
-    <div id="payMsg"></div>`;
-  $('#payGo').hidden = false; $('#payGo').disabled = false;
-  $('#payGo').onclick = async () => {
-    $('#payGo').disabled = true;
-    try {
-      const j = await payApi('request', { plan: p.code, name: $('#payName').value, phone: $('#payPhone').value });
-      S.pay = { token: j.token, ref: j.ref, plan: j.plan, amount: j.amount_tzs }; localStorage.setItem('fc-pay', JSON.stringify(S.pay));
-      payWait();
-    } catch (e) { $('#payMsg').innerHTML = `<div class="note err">${esc(e.message)}</div>`; $('#payGo').disabled = false; }
-  };
-  openModal('payModal');
-}
-function payWait() {
-  $('#payGo').hidden = true;
-  if (!S.pay) { $('#payBody').innerHTML = '<div class="note warn">No payment on this phone or browser yet. Choose a plan first. If you paid on another phone, open the site there.</div>'; return; }
-  const draw = (st) => {
-    $('#payBody').innerHTML = st?.status === 'approved'
-      ? `<div class="note ok"><b>Payment received. Thank you!</b> Your plan is active${st.reports_left != null ? ` with ${st.reports_left} report${st.reports_left === 1 ? '' : 's'}` : ''}.</div>`
-      : `<div class="verdict"><div class="eyebrow">Reference ${esc(S.pay.ref)}</div><div class="big">Send ${tzs(S.pay.amount || 0)} to ${PAY_PHONE}</div><p>Waiting for the payment message… this page checks every few seconds. You can close it — your report unlocks when you come back.</p></div>
-         <div class="bar" style="margin-top:16px"><i style="width:100%;animation:pulse 1.6s ease-in-out infinite"></i></div>
-         <div class="helper" style="margin-top:12px">Not approved after 30 minutes? Call or WhatsApp ${PAY_PHONE} and give reference <b>${esc(S.pay.ref)}</b>.</div>`;
-  };
-  draw(S.payStatus);
-  const tick = async () => {
-    const st = await refreshPay(); draw(st);
-    if (st?.status === 'approved') { clearInterval(payPoll); if (S.result) renderResults(S.result); setTimeout(() => closeModal('payModal'), 2500); }
-  };
-  tick(); payPoll = setInterval(tick, 5000);
-  setTimeout(() => clearInterval(payPoll), 30 * 60 * 1000);
-}
-refreshPay();
 
 /* ================= 3D flood video ================= */
 async function makeVideo() {

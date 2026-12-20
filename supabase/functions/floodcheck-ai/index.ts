@@ -1,5 +1,5 @@
 // FloodCheck TZ AI flood engineer. Keys never leave the server.
-// Paid feature: needs an active payment token that unlocked this plot (or an admin session for testing).
+// Free feature: anyone can ask, within the hourly and daily limits.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CORS = {
@@ -54,19 +54,7 @@ Deno.serve(async (req) => {
   if (!site) return json({ error: "No site data" }, 400);
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
-  // --- paid access (or admin test) ---
-  let allowed = false;
-  const auth = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (auth.split(".").length === 3) {
-    const { data: u } = await db.auth.getUser(auth);
-    if (u?.user) { const { data: a } = await db.from("floodcheck_admins").select("user_id").eq("user_id", u.user.id).maybeSingle(); allowed = !!a; }
-  }
-  if (!allowed && typeof body.token === "string" && body.token.length >= 20) {
-    const { data: p } = await db.from("floodcheck_payments").select("status,expires_at,reports_left,unlocked_plots").eq("token_hash", await sha(body.token)).maybeSingle();
-    const active = p && p.status === "approved" && (!p.expires_at || Date.parse(p.expires_at) > Date.now());
-    allowed = !!active && (p.reports_left === null || (p.unlocked_plots ?? []).includes(String(body.plot ?? "")));
-  }
-  if (!allowed) return json({ error: "The AI engineer is part of the full report. Unlock this plot first." }, 402);
+  // Free for everyone; the per-person hourly and daily limits below keep the AI bill under control.
 
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
   const ipHash = await sha(ip + "|floodcheck|" + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!.slice(-16));

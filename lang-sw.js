@@ -18,7 +18,7 @@
     '{n}, {n} · a {n} m plot around the point is checked': '{n}, {n} · kiwanja cha mita {n} kuzunguka alama kinakaguliwa',
     'Next: the rain': 'Inayofuata: mvua', 'See real floods vs the model': 'Linganisha mafuriko halisi na modeli',
     'Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts': 'Picha za setilaiti za mafuriko yaliyopita Dar es Salaam, kando na utabiri wa FloodCheck',
-    'The flood simulation is free. Full report from TSh {n} —': 'Uigaji wa mafuriko ni bure. Ripoti kamili kuanzia TSh {n} —',
+    'Everything is free: the flood simulation, the full report and the AI engineer —': 'Kila kitu ni bure: uigaji wa mafuriko, ripoti kamili na mhandisi wa AI —',
     'see a sample': 'tazama mfano',
     'Tap the plot on the map': 'Gonga kiwanja kwenye ramani', '{n} corners': 'kona {n}',
     'Tap each corner of the plot. Drag a number to move it.': 'Gonga kila kona ya kiwanja. Buruta namba kuihamisha.',
@@ -270,7 +270,7 @@
     'Before you pay': 'Kabla ya kulipa',
     'Ask the local government office (Serikali ya Mtaa) and the municipal planning office if the area is a flood zone or a river reserve (no building within {n} m of a river bank by law).': 'Uliza ofisi ya Serikali ya Mtaa na ofisi ya mipango miji ya manispaa kama eneo ni la mafuriko au hifadhi ya mto (kisheria hakuna kujenga ndani ya mita {n} kutoka ukingo wa mto).',
     'Check the title and survey plan match this plot.': 'Hakikisha hati na ramani ya upimaji vinalingana na kiwanja hiki.', 'Get a registered engineer to confirm floor level and foundation.': 'Pata mhandisi aliyesajiliwa athibitishe urefu wa sakafu na msingi.',
-    'This is an example to show what a paid report contains. Your own report is made for your plot and your building plan.': 'Huu ni mfano wa kuonyesha kilichomo kwenye ripoti ya kulipia. Ripoti yako inatengenezwa kwa kiwanja chako na mpango wako wa jengo.',
+    'This is an example report. Your own report is made for your plot and your building plan.': 'Huu ni mfano wa ripoti. Ripoti yako inatengenezwa kwa kiwanja chako na mpango wako wa jengo.',
     'Print or save as PDF': 'Chapisha au hifadhi kama PDF', 'Ask the AI engineer': 'Muulize mhandisi wa AI', 'Ask': 'Uliza', 'Asking…': 'Inauliza…',
     // admin (owner page) — basic words
     'Admin — AI keys': 'Msimamizi — funguo za AI', 'Sign out': 'Toka',
