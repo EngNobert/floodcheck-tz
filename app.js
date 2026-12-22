@@ -2375,8 +2375,10 @@ function admLogin(msg) {
     <div class="field"><label class="lbl" for="aEmail">Email</label><input class="inp" id="aEmail" type="email" autocomplete="username" required></div>
     <div class="field"><label class="lbl" for="aPass">Password</label><input class="inp" id="aPass" type="password" autocomplete="current-password" minlength="10" required></div>
     <div class="row"><button class="btn ghost" type="button" id="aSignup">Create admin account</button><button class="btn primary" type="submit">Sign in</button></div>
+    <button class="link" type="button" id="aForgot" style="margin-top:12px">Forgot password</button>
     <div id="aMsg"></div>
   </form>`;
+  $('#aForgot').onclick = () => admForgot($('#aEmail').value.trim());
   $('#admForm').onsubmit = async (e) => {
     e.preventDefault();
     const { error } = await admClient().auth.signInWithPassword({ email: $('#aEmail').value.trim(), password: $('#aPass').value });
@@ -2388,6 +2390,45 @@ function admLogin(msg) {
     if (!email || pw.length < 10) { $('#aMsg').innerHTML = '<div class="note warn">Enter your email and a password of at least 10 characters first.</div>'; return; }
     const { error } = await admClient().auth.signUp({ email, password: pw, options: { emailRedirectTo: location.origin + location.pathname + '#admin' } });
     $('#aMsg').innerHTML = error ? `<div class="note err">${esc(error.message)}</div>` : '<div class="note ok">Account created. Confirm the email we sent, then sign in. The site owner must then approve this account as admin.</div>';
+  };
+}
+// Reset by email. The email link may open another site (the login server is shared), so the link is pasted here instead.
+function admForgot(email) {
+  $('#admBody').innerHTML = `<div style="max-width:420px">
+    <h3 class="h3">Reset your password</h3>
+    <div class="field"><label class="lbl" for="rEmail">1. Your email</label><input class="inp" id="rEmail" type="email" autocomplete="username" value="${esc(email)}"></div>
+    <div class="row"><button class="btn primary" id="rSend">Send reset email</button><button class="btn ghost" id="rBack">Back</button></div><div id="rMsg1"></div>
+    <form id="rForm" style="margin-top:20px">
+      <div class="field"><label class="lbl" for="rLink">2. Paste the link from the email</label><input class="inp" id="rLink" autocomplete="off" required><div class="helper">In the email, press and hold the link and choose Copy link address. If you already opened it, copy the address of the page it opened.</div></div>
+      <div class="field"><label class="lbl" for="rPass">3. New password (at least 10 characters)</label><input class="inp" id="rPass" type="password" autocomplete="new-password" minlength="10" required></div>
+      <button class="btn primary" type="submit" id="rSave">Save new password</button><div id="rMsg2"></div></form></div>`;
+  const say = (id, kind, t) => { $(id).innerHTML = `<div class="note ${kind}">${esc(t)}</div>`; };
+  let proven = false;
+  $('#rBack').onclick = () => admLogin();
+  $('#rSend').onclick = async () => {
+    const em = $('#rEmail').value.trim(); if (!em) return say('#rMsg1', 'warn', 'Enter your email first.');
+    $('#rSend').disabled = true;
+    const { error } = await admClient().auth.resetPasswordForEmail(em);
+    if (error) say('#rMsg1', 'err', error.message); else say('#rMsg1', 'ok', 'If this email has an account, a reset email is on its way. Check Spam too.');
+    setTimeout(() => { if ($('#rSend')) $('#rSend').disabled = false; }, error ? 0 : 60000);
+  };
+  $('#rForm').onsubmit = async (e) => {
+    e.preventDefault(); $('#rSave').disabled = true;
+    try {
+      const auth = admClient().auth;
+      if (!proven) {
+        let u; try { u = new URL($('#rLink').value.trim()); } catch { throw new Error('This is not a link. Copy the whole link from the email.'); }
+        const h = new URLSearchParams(u.hash.slice(1)), q = u.searchParams, token = q.get('token_hash') || q.get('token');
+        let r;
+        if (h.get('access_token') && h.get('refresh_token')) r = await auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') });
+        else if (token) r = await auth.verifyOtp({ token_hash: token, type: 'recovery' });
+        else throw new Error(h.get('error_description') || 'This is not the reset link. Copy the link from the reset email.');
+        if (r.error) throw r.error;
+        proven = true;
+      }
+      const { error } = await auth.updateUser({ password: $('#rPass').value }); if (error) throw error;
+      admLoad();
+    } catch (x) { say('#rMsg2', 'err', x.message); $('#rSave').disabled = false; }
   };
 }
 async function admCall(action, extra = {}) {
