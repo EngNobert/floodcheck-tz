@@ -509,11 +509,23 @@ body.panel-hidden #panelEdge{display:none}
   #legend.min .ramp,#legend.min .lab{display:none}
   #legend.min b::after{content:' ▸';font-weight:400}
 }
+.printbrand{display:none}
+.pro-box{border:1px solid var(--border);border-left:4px solid var(--blue);border-radius:var(--r);padding:12px 14px;margin-top:12px;background:var(--layer2)}
+.pro-box .row{margin:8px 0}
 @media print{
+  body.branded .printbrand{display:flex!important;align-items:center;gap:16px;border-bottom:3px solid var(--blue);padding:0 0 12px;margin:0 0 16px}
+  .printbrand img{max-height:64px;max-width:180px}
+  .printbrand .pb-main{flex:1;display:flex;flex-direction:column;gap:2px}
+  .printbrand .pb-main b{font-size:20px}
+  .printbrand .pb-id{text-align:right;display:flex;flex-direction:column;font-size:11px;max-width:260px;word-break:break-all}
+  .printbrand .pb-id b{font-size:18px;letter-spacing:.04em}
   header,#mapwrap,.noprint,.step:not(#tab-result),.stepper,.say,#tabbar{display:none!important}
   .step{display:block!important}
   .app{display:block;height:auto}
-  aside#panel{overflow:visible;border:0}
+  html,body{height:auto!important;padding:0!important}
+  .app{height:auto!important;overflow:visible!important}
+  aside#panel{display:block!important;position:static!important;width:auto!important;height:auto!important;min-height:0!important;overflow:visible!important;border:0;border-radius:0!important;box-shadow:none!important;background:#fff!important}
+  #grip,#panelOpen,#panelEdge{display:none!important}
   body{background:#fff}
   #printmap{display:block!important;width:100%;margin:8px 0}
 }
@@ -552,6 +564,7 @@ body.panel-hidden #panelEdge{display:none}
     <div class="nav"><button class="btn primary lg" id="next1" disabled>Next: the rain <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
     <button class="opt wide" id="cmpOpen" type="button"><svg viewBox="0 0 32 32"><path d="M3 6h12v20H3zm14 0h12v20H17z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M5 20c3-2 5-2 8 0M19 18c3-3 5-3 8 0"/></svg><b>See real floods vs the model</b><span>Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts</span></button>
     <p class="fine">Everything is free: the flood simulation, the full report and the AI engineer — <a href="#" id="sampleLink">see a sample</a>.</p>
+    <p class="fine"><a href="#" id="proLink">FloodCheck Pro for agents, banks and developers</a> · <a href="#" id="verifyLink">Check a report ID</a></p>
   </section>
 
   <section class="step" id="tab-rain" data-step="2">
@@ -613,6 +626,7 @@ body.panel-hidden #panelEdge{display:none}
   </section>
 
   <section class="step" id="tab-result" data-step="4">
+    <div id="printBrand" class="printbrand"></div>
     <div class="say" id="resSay"><div class="av"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C12 9.5 7 14 7 20a9 9 0 0 0 18 0c0-6-5-10.5-9-17z"/></svg></div><div class="bub">Getting the land, rain and rivers ready…</div></div>
     <ul class="steps" id="steps" hidden></ul>
     <div class="bar" id="simbar" hidden><i></i></div>
@@ -738,6 +752,20 @@ body.panel-hidden #panelEdge{display:none}
   </div>
 </div>
 
+<!-- FloodCheck Pro -->
+<div class="modal" id="proModal" role="dialog" aria-modal="true" aria-labelledby="proT">
+  <div class="box" style="width:min(560px,100%)">
+    <div class="hd"><h2 id="proT">FloodCheck Pro</h2><button class="btn ghost sm" data-close>Close</button></div>
+    <div class="bd" id="proBody"></div>
+  </div>
+</div>
+<div class="modal" id="verifyModal" role="dialog" aria-modal="true" aria-labelledby="vfT">
+  <div class="box" style="width:min(520px,100%)">
+    <div class="hd"><h2 id="vfT">Check a report ID</h2><button class="btn ghost sm" data-close>Close</button></div>
+    <div class="bd" id="verifyBody"></div>
+  </div>
+</div>
+
 <!-- Admin (hidden: open with #admin) -->
 <div class="modal" id="admModal" role="dialog" aria-modal="true" aria-labelledby="admT">
   <div class="box" style="width:min(920px,100%)">
@@ -746,7 +774,7 @@ body.panel-hidden #panelEdge{display:none}
   </div>
 </div>
 
-<script src="lang-sw.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="lang-sw.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
