@@ -1173,9 +1173,8 @@ async function runAssessment() {
   const common = { N, dx: D.dx, z, n: nM, cn, sea, drain: drn, drainRate: (+$('#drains').value) / 3600000, drainFullInRain: !!S.wetGround && S.cfg.drainsFull !== false, pondLoss: S.cfg.pondLoss, seaLevel };
   const mainP24 = mainT ? clim.P24[mainT] : mainTotal / Math.pow(durH / 24, 0.33);
   const mainInflow = inflowFor(mainT, mainP24, mainRain, nBlocks);
-  const coarse = coarsen(common);
 
-  /* run main live sim + 5 storm scans (half resolution) in parallel */
+  /* run main live sim + 5 storm scans in parallel, all on the same grid: a coarser grid blurs buildings and drains, so its depths cannot be compared with the main run */
   step('sim', 'run'); step('scan', 'run');
   ensureOverlay(D); $('#anal').value = 'flood';
   buildHiMasks(D, L); addCanopy(D).catch(() => {});
@@ -1193,12 +1192,11 @@ async function runAssessment() {
     },
     (m) => { $('#simbar').firstChild.style.width = (100 * m.t / m.T).toFixed(1) + '%'; step('sim', 'run', `${(m.t / 3600).toFixed(1)} of ${simHours.toFixed(0)} h`); });
   const scanH = Math.min(36, Dh * 1.5 + 2);
-  const scanP = Promise.all(RP.map((T) => { const rr = stormFor(T); return runSim({ ...coarse, rain: Float32Array.from(rr), hours: scanH, inflow: inflowFor(T, clim.P24[T], rr, Math.ceil(scanH * 6), 2), frameEvery: 1e9, quick: true }).then((r) => ({ T, r })); }));
+  const scanP = Promise.all(RP.map((T) => { const rr = stormFor(T); return runSim({ ...common, rain: Float32Array.from(rr), hours: scanH, inflow: inflowFor(T, clim.P24[T], rr, Math.ceil(scanH * 6)), frameEvery: 1e9, quick: true }).then((r) => ({ T, r })); }));
   const main = await mainP; step('sim', 'ok', `${main.steps.toLocaleString()} steps`);
   S.peakH = main.maxh.slice(); styleBuildings();
   const scans = await scanP; step('scan', 'ok');
   $('#simbar').hidden = true;
-  const plotIdxC = [...new Set(plotIdx.map((c) => { const i = c % N, j = (c / N) | 0; return (j >> 1) * (N >> 1) + (i >> 1); }))];
 
   /* results */
   step('report', 'run');
@@ -1209,8 +1207,8 @@ async function runAssessment() {
     return { p90: pct(ds, 0.9), max: Math.max(0, ...ds), mean: ds.reduce((a, b) => a + b, 0) / (ds.length || 1), wetShare, hours: pct(ws, 0.9) / 3600 };
   };
   const mainStats = plotStats(main.maxh, main.wet);
-  const scan = scans.map(({ T, r }) => ({ T, ...plotStats(r.maxh, r.wet, plotIdxC), P24: clim.P24[T] }));
-  // the tested storm itself comes from the fine model
+  const scan = scans.map(({ T, r }) => ({ T, ...plotStats(r.maxh, r.wet), P24: clim.P24[T] }));
+  // the tested storm itself comes from the live run
   if (mainT) { const k = scan.findIndex((x) => x.T === mainT); if (k >= 0) Object.assign(scan[k], { p90: mainStats.p90, hours: mainStats.hours, max: mainStats.max }); }
   // how long water stays after the rain stops
   const rainEnd = durH * 3600; let dryAt = null; for (const p of plotSeries) if (p.t > rainEnd && p.d < 0.05) { dryAt = p.t; break; }
@@ -1397,8 +1395,8 @@ function renderResults(r, opts = {}) {
   const freq = r.freqT ? (sw ? `kila miaka ${r.freqT}` : `about every ${r.freqT} years`) : (sw ? 'mara chache sana' : 'rarely (not in 100-yr storm)');
   const d = r.mainStats.p90;
   const sentence = sw
-    ? (r.freqT ? `Kiwanja hiki kinaweza kujaa maji ${freq}. Katika mvua ya ${esc(r.mainLabel)}, maji yanaweza kufika ${body(d, true)} (${fmt(d, 2)} m) kwa takriban saa ${fmt(r.mainStats.hours, 1)}.` : `Kiwanja hiki kiko juu ya maeneo ya mafuriko kwa mvua tulizojaribu.`)
-    : (r.freqT ? `This plot can flood ${freq}. In the ${esc(r.mainLabel)}, water could reach ${body(d)} height (${fmt(d, 2)} m) and stay above ankle level for about ${fmt(r.mainStats.hours, 1)} hours.` : d > 0.05 ? `In the ${esc(r.mainLabel)} only shallow water (${fmt(d, 2)} m, ${body(d)}) runs over the plot. It does not reach ankle-deep flooding even in a 1-in-100-year storm.` : `This plot stays above the flood water in every storm we tested, up to the 1-in-100-year storm.`);
+    ? (r.freqT ? `Kiwanja hiki kinaweza kujaa maji ${freq}. ` + (d > 0.05 ? `Katika mvua ya ${esc(r.mainLabel)}, maji yanaweza kufika ${body(d, true)} (${fmt(d, 2)} m) kwa takriban saa ${fmt(r.mainStats.hours, 1)}.` : `Katika mvua ya ${esc(r.mainLabel)}, kiwanja kinabaki karibu kikavu.`) : d > 0.05 ? `Katika mvua ya ${esc(r.mainLabel)}, maji ya kina kifupi tu (${fmt(d, 2)} m) yanapita kwenye kiwanja. Hayavuki kifundo cha mguu hata katika dhoruba ya mara 1 kila miaka 100.` : `Kiwanja hiki kinabaki juu ya maji katika mvua zote tulizojaribu, hadi dhoruba ya mara 1 kila miaka 100.`)
+    : (r.freqT ? `This plot can flood ${freq}. ` + (d > 0.05 ? `In the ${esc(r.mainLabel)}, water could reach ${body(d)} height (${fmt(d, 2)} m) and stay above ankle level for about ${fmt(r.mainStats.hours, 1)} hours.` : `In the ${esc(r.mainLabel)}, the plot stays almost dry.`) : d > 0.05 ? `In the ${esc(r.mainLabel)} only shallow water (${fmt(d, 2)} m, ${body(d)}) runs over the plot. It does not reach ankle-deep flooding even in a 1-in-100-year storm.` : `This plot stays above the flood water in every storm we tested, up to the 1-in-100-year storm.`);
   const adv = designAdvice(r, opts.btype || $('#btype').value);
   const series = r.scan.map((s) => ({ x: `1 in ${s.T}`, v: s.p90 }));
   const verdict = `
