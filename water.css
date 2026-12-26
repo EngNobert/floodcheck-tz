@@ -45,3 +45,20 @@ body:not([data-goal=flood]) #wstyle,body:not([data-goal=flood]) #anal{display:no
 @media (max-width:900px){#howBtn{font-size:0!important} #howBtn::after{content:'?';font-size:18px;font-weight:600;line-height:1}}
 
 #wFut table{width:100%;margin-top:8px} #wFut .n{white-space:nowrap}
+
+/* smart map, drawings, account */
+.wbox:empty{display:none} .wbox{margin:14px 0} .roofs .opts,.roofs #pickBtn{display:none!important} .wbox .btn{flex:1 1 auto}
+body:not([data-goal=flood]) #next1:disabled{display:none}
+.wpin{width:36px;height:36px;border-radius:50%;background:#fff;color:#0B3C7A;display:grid;place-items:center;cursor:grab;box-shadow:0 0 0 3px rgba(11,60,122,.35);touch-action:none} .wpin svg{width:22px;height:22px}
+.why{margin:0 0 12px;padding-left:20px} .why li{margin:5px 0}
+.thumbs{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0} .thumbs button{border:1px solid #C6CFDA;border-radius:6px;padding:0;background:#fff;cursor:zoom-in;overflow:hidden;line-height:0} .thumbs svg{width:100%;height:auto;pointer-events:none}
+.dwgview{position:fixed;inset:0;z-index:4000;background:#DDE3EA;display:flex;flex-direction:column} .dwgview .bar2{display:flex;gap:8px;align-items:center;padding:8px 16px;background:#fff} .dwgview .bar2 b{flex:1;font-size:18px} .dwgview .pg{flex:1;overflow:auto;padding:16px} .dwgview .sheet{display:block;width:100%;min-width:860px;max-width:1300px;margin:0 auto 16px;height:auto}
+#wSheets{display:none}
+.mine{margin:0 0 40px} .mine h2{font-size:22px;line-height:28px;color:var(--ink);margin-bottom:12px}
+.wk{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin:0 0 8px;cursor:pointer;color:var(--text)} .wk b{font-weight:600} .wk span{grid-column:1;color:var(--text2);font-size:14px;line-height:19px} .wk small{grid-row:1;grid-column:2;color:var(--text2)} .wk:hover{background:var(--hover)}
+.tool .btn.ex{margin-top:8px}
+#acctBtn svg,#homeBtn svg{flex:none}
+@media (max-width:900px){#acctBtn span{max-width:74px;overflow:hidden;text-overflow:ellipsis;display:inline-block;white-space:nowrap}}
+@media print{body.dwg>*:not(#wSheets){display:none!important} body.dwg #wSheets{display:block!important} body.dwg #wSheets .sheet{display:block;width:297mm;height:209mm;break-after:page} body.dwg #wSheets .sheet:last-child{break-after:auto} .dwgview{display:none!important}}
+#acctBtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap} #acctBtn svg{width:20px;height:20px;fill:currentColor}
+@media (max-width:900px){#howBtn{display:none!important} body:not([data-goal=flood]) #hint{top:136px;width:max-content;max-width:calc(100% - 90px);text-align:center;font-size:15px;pointer-events:none} body:not([data-goal=flood]) #drawBar{bottom:112px;width:calc(100% - 24px)}}

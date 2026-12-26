@@ -1,7 +1,7 @@
 // FloodCheck TZ AI flood engineer. Keys never leave the server.
-// The flood engineer is free: anyone can ask, within the hourly and daily limits.
-// The rain harvest, fish pond and farm advisers are part of FloodCheck Pro; the plan is checked here, not in the browser.
+// Every adviser needs FloodCheck Pro, or a one-plot pass for that plot.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sha, accountOf, paid, opens } from "./access.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -11,7 +11,6 @@ const CORS = {
 const PER_IP_HOUR = 30;
 const GLOBAL_DAY = 3000;
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
-async function sha(s: string) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
 const SYSTEM = `You are FloodCheck, a senior flood and drainage engineer in Tanzania advising ordinary people who are buying land or planning to build. You sit on top of a hydrological model; its results are in SITE DATA.
 Rules:
@@ -44,10 +43,12 @@ ${COMMON}
 - Rain water must be filtered and treated before drinking; the first water of each rain is sent away.
 - held_back_percent is the share of that storm's runoff the tank and pond keep. It is not the drop in flood depth; for depth, tell them to use the flood button.
 RUN keys: mode ("roof","land","both"), roof (m2), tank (m3), use (m3 per day), people (count), pond (m3), landUse (m3 per day), uphill (m2), soil ("A" sandy, "B" sandy loam, "C" clay loam, "D" heavy clay), lined (true/false).`,
-  pond: `You are Maji, a fish pond engineer in Tanzania (tilapia and catfish).
+  pond: `You are Maji, a water pond engineer in Tanzania. The pond stores rain for the uses in plan.uses: animals, watering crops, home, fish, or other work such as bricks and building.
 ${COMMON}
-- depth_by_month_rain_only_m is without adding water. Below minimum_depth_m fish are in danger.
-RUN keys: area (m2), depth (m), catch (m2 of land draining in), soil ("A" sandy, "B" sandy loam, "C" clay loam, "D" heavy clay), lined (true/false), feed ("low","pellets").`,
+- days_all_needs_met counts days when every chosen use gets its water. short_by_month_m3 is what must come from elsewhere.
+- If fish is one of the uses, water below minimum_depth_m puts fish in danger, so the other uses must stop there. Talk about fish only if fish is a use.
+- Pond water is not safe to drink until it is settled, filtered and boiled or treated. Animals should drink from a trough, not walk into the pond.
+RUN keys: cattle (count), goats (count of goats or sheep), garden (m2 watered), people (count), other (litres per day), fish (true/false), area (m2), depth (m), catch (m2 of land draining in), soil ("A" sandy, "B" sandy loam, "C" clay loam, "D" heavy clay), lined (true/false), feed ("low","pellets").`,
   farm: `You are Maji, a farm water adviser in Tanzania.
 ${COMMON}
 - crop_percent counts water only, as a share of the most the crop can give. Seed, fertiliser and pests change it too.
@@ -55,7 +56,7 @@ ${COMMON}
 RUN keys: crop ("maize","rice","beans","sorghum","sunflower","groundnut","cotton","tomato","onion"), land (m2; 1 acre = 4047), plant_month (1-12), soil ("A","B","C","D"), uphill (m2).`,
 };
 // Only known keys with plain values pass; the browser checks the limits again.
-const RUN_KEYS = ["mode", "roof", "tank", "use", "people", "pond", "landUse", "uphill", "soil", "lined", "area", "depth", "catch", "feed", "crop", "land", "plant_month"];
+const RUN_KEYS = ["mode", "roof", "tank", "use", "people", "pond", "landUse", "uphill", "soil", "lined", "area", "depth", "catch", "feed", "crop", "land", "plant_month", "cattle", "goats", "garden", "other", "fish"];
 function readRun(t: string) {
   const m = t.match(/RUN\s*:?\s*(\{[^{}]{2,300}\})/); if (!m) return null;
   try { const o = JSON.parse(m[1]), out: Record<string, unknown> = {}; for (const k of RUN_KEYS) { const v = o[k]; if (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && /^[A-Za-z]{1,12}$/.test(v))) out[k] = v; } return Object.keys(out).length ? out : null; } catch { return null; }
@@ -93,12 +94,10 @@ Deno.serve(async (req) => {
   const tool = typeof body.tool === "string" && Object.hasOwn(TOOLS, body.tool) ? body.tool : "flood";
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
-  if (tool !== "flood") {
-    const token = String(body.token ?? "");
-    const { data: pay } = token.length >= 20 && token.length <= 64 ? await db.from("floodcheck_payments").select("plan,status,expires_at").eq("token_hash", await sha(token)).maybeSingle() : { data: null };
-    if (!pay || pay.status !== "approved" || !/^pro/.test(String(pay.plan)) || (pay.expires_at && Date.parse(pay.expires_at) <= Date.now())) return json({ error: "This adviser is part of FloodCheck Pro" }, 402);
-  }
-  // Free for everyone; the per-person hourly and daily limits below keep the AI bill under control.
+  // paid plots only; the plan is checked here, not in the browser. The hourly and daily limits below keep the AI bill under control.
+  const me = await accountOf(db, body.session);
+  if (!me) return json({ error: "Log in to ask the AI" }, 401);
+  if (!opens(await paid(db, me), String(body.plot ?? ""))) return json({ error: "Pay for this plot first" }, 402);
 
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
   const ipHash = await sha(ip + "|floodcheck|" + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!.slice(-16));

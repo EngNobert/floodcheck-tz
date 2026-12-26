@@ -44,11 +44,11 @@ const map = new maplibregl.Map({
     version: 8,
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: {
-      sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar' },
+      sat: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false'], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar' },
       osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' },
       dem: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: 'Terrain: Mapzen/AWS (SRTM)' },
       dem2: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 15 },
-      ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap' },
+      ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap · Buildings: Google, Microsoft (VIDA)' },
     },
     layers: [
       { id: 'osm', type: 'raster', source: 'osm', layout: { visibility: 'none' } },
@@ -261,11 +261,14 @@ function finishDraw() {
   if (S.drawPts.length < 3) return;
   const ring = [...S.drawPts, S.drawPts[0]], area = ringArea(S.drawPts);
   S.drawPts = []; S.hover = null; setMode(null); updDraw();
-  setSite(centroid(ring), { type: 'Polygon', coordinates: [ring] }, `Drawn plot (${areaTxt(area)})`);
+  if (S.drawFor === 'roof') { S.drawFor = ''; return FCW.roofDrawn(ring); }
+  setSite(centroid(ring), { type: 'Polygon', coordinates: [ring] }, `Drawn plot (${areaTxt(area)})`); window.FCW?.picked();
 }
 map.on('click', (e) => {
   const ll = [e.lngLat.lng, e.lngLat.lat];
-  if (S.mode === 'pick') { setMode(null); setSite(ll, null, 'Chosen point'); }
+  if (S.mode === 'pick') { setMode(null); setSite(ll, null, 'Chosen point'); window.FCW?.picked(); }
+  else if (S.mode === 'roof') FCW.tapRoof(ll);
+  else if (!S.mode) window.FCW?.tapMap(ll);
   else if (S.mode === 'draw') {
     if (S.drawPts.length > 2) { const p0 = map.project(S.drawPts[0]); if (Math.hypot(p0.x - e.point.x, p0.y - e.point.y) < 14) return finishDraw(); }
     S.drawPts.push(ll); updDraw();
@@ -302,7 +305,7 @@ function hereRender() {
     ${rel ? `<div style="margin-top:6px">${rel}</div>` : ''}${water ? `<div style="margin-top:6px">${water}</div>` : ''}
     <div class="row"><button class="btn sm" id="hereUse">Check this spot</button><button class="btn ghost sm" id="hereCopy">Copy</button><button class="btn ghost sm" id="hereShare">Share</button></div>`;
   $('#hereX').onclick = hereStop;
-  $('#hereUse').onclick = () => { hereStop(); setSite(f.ll, null, `My GPS spot (±${Math.round(f.acc)} m)`); goStep(1); };
+  $('#hereUse').onclick = () => { hereStop(); setSite(f.ll, null, `My GPS spot (±${Math.round(f.acc)} m)`); goStep(1); window.FCW?.picked(); };
   const txt = `${lat.toFixed(6)}, ${lon.toFixed(6)} (±${Math.round(f.acc)} m) https://maps.google.com/?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
   $('#hereCopy').onclick = async () => { try { await navigator.clipboard.writeText(txt); $('#hereCopy').textContent = 'Copied'; } catch (e) { prompt('Copy:', txt); } };
   $('#hereShare').onclick = () => navigator.share ? navigator.share({ title: 'My location', text: txt }).catch(() => {}) : window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
@@ -362,7 +365,7 @@ function useGeo(gj, name) {
     const ring = poly.coordinates[0], c = centroid(ring);
     let w = 180, s = 90, e = -180, n = -90; ring.forEach(([x, y]) => { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); });
     map.fitBounds([[w, s], [e, n]], { padding: 120, maxZoom: 18 });
-    return setSite(c, poly, name);
+    setSite(c, poly, name); window.FCW?.picked(); return;
   }
   const pt = flat.find((g) => g.type === 'Point');
   if (pt) { map.flyTo({ center: pt.coordinates.slice(0, 2), zoom: 16 }); return setSite(pt.coordinates.slice(0, 2), null, name); }
@@ -374,7 +377,7 @@ function setSite(ll, poly, name) {
   map.getSource('plot')?.setData({ type: 'FeatureCollection', features: [feat] });
   const area = poly ? ringArea(poly.coordinates[0], ll[1]) : null;
   $('#siteInfo').innerHTML = `<span class="tag info">${esc(name || 'Site')}</span> ${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}${area ? ` · plot ${area > 10000 ? (area / 10000).toFixed(2) + ' ha' : Math.round(area) + ' m²'}` : ' · a 30 m plot around the point is checked'}`;
-  $('#runBtn').disabled = false; $('#next1').disabled = false;
+  $('#runBtn').disabled = $('#next1').disabled = $('#now1').disabled = false;
 }
 
 /* ================= storm UI ================= */
@@ -1061,8 +1064,9 @@ const CN_TABLE = { // soil A B C D
 $('#runBtn').onclick = () => runAssessment().catch((e) => { console.error(e); setBusy(false); $('#results').hidden = false; $('#results').innerHTML = `<div class="sec"><div class="note err"><b>Could not finish.</b> ${esc(e.message)}. Check your internet and try again, or choose a smaller area.</div></div>`; });
 function setBusy(b) { $('#runBtn').disabled = b; $('#runBtn').firstChild.textContent = b ? 'Working… ' : 'Check my land '; }
 
-async function runAssessment() {
+async function runAssessment(opts = {}) {
   if (!S.site) return;
+  if (!opts.free && !isExample(S.site) && !needPlot(S.site, S.plot, S.siteName, () => $('#runBtn').click())) return;
   await mapReady; // map layers must exist before the run draws on them
   $('#stepper [data-step="4"]').disabled = false; goStep(4, true); maji('<b>Working on it.</b> I’m building the ground, the rain and the rivers, then letting the water flow. Watch the map: the flood appears as it happens.');
   setBusy(true); stopPlay(); S.frames = []; currentF = null;
@@ -1411,7 +1415,7 @@ function renderResults(r, opts = {}) {
   const series = r.scan.map((s) => ({ x: `1 in ${s.T}`, v: s.p90 }));
   const verdict = `
   <div class="sec">
-    <div class="eyebrow">${opts.sample ? 'Sample report — example plot' : 'Free result'}</div>
+    <div class="eyebrow">${opts.sample ? 'Sample report — example plot' : 'Result'}</div>
     ${opts.sample ? `<h3 class="h3" style="margin-bottom:8px">${esc(r.name)}</h3>` : ''}
     <div class="verdict ${lv[0]}">
       <span class="tag ${lv[0]}">${sw ? 'Alama' : 'Score'} ${r.score}/100</span>
@@ -1633,7 +1637,7 @@ async function askAI() {
   const q = $('#aiQ').value.trim() || 'Give me your full assessment of this plot and design advice for what I plan to build.';
   $('#aiBtn').disabled = true; $('#aiOut').innerHTML = '<span class="helper">The AI engineer is reading the model results…</span>';
   try {
-    const res = await fetch(SB_URL + '/functions/v1/floodcheck-ai', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ site: siteSummary(r), question: q, lang: S.lang, history: S.aiHist, plot: plotKey() }) });
+    const res = await fetch(SB_URL + '/functions/v1/floodcheck-ai', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ site: siteSummary(r), question: q, lang: S.lang, history: S.aiHist, plot: plotKey(), session: S.session }) });
     const j = await res.json();
     if (!res.ok) throw new Error(j.error || 'AI not available');
     S.aiHist.push({ role: 'user', content: q }, { role: 'assistant', content: j.answer });
@@ -1821,69 +1825,105 @@ function exportKML(kmz) {
 /* ================= sample report ================= */
 const SAMPLE = {"score":77,"level":"very high","why":["Water over ankle height reaches the plot in a 1-in-50-year storm.","The land is only 0.0 m above the nearest stream or drain line — it sits in the flood plain.","There is a low spot on or next to the plot where water can stand (2.5 m deep hollow).","A stream, drain or water line is about 12 m away."],"designDepth":0.59,"mainStats":{"p90":0.59,"hours":6.3,"wetShare":1},"scan":[{"T":2,"p90":0,"hours":0,"P24":85},{"T":10,"p90":0.01,"hours":0,"P24":140},{"T":25,"p90":0.07,"hours":0,"P24":170},{"T":50,"p90":0.26,"hours":6.6,"P24":195},{"T":100,"p90":0.59,"hours":6.3,"P24":220}],"freqT":50,"handPlot":0,"depPlot":2.53,"dStream":12,"elev":2,"nearRep":[],"clim":{"source":"ERA5 1991–2025 (Open-Meteo), Gumbel fit ×1.3, not below coastal Tanzania design values","maxDay":{"v":101.6,"d":"2008-11-05"},"monthly":[62,59,151,224,126,35,20,23,24,57,93,97]},"mainInflow":[{"peak":130,"A":22.2},{"peak":12,"A":0.5}],"mainLabel":"1-in-100-year storm","mainTotal":139,"mainT":100,"durH":6,"simHours":9,"mainRain":[1.49,1.57,1.65,1.75,1.86,1.99,2.15,2.35,2.59,2.92,3.36,4.02,5.15,7.68,42.67,10.97,6.11,4.5,3.65,3.12,2.74,2.46,2.25,2.07,1.92,1.8,1.7,1.61,1.53,1.46,1.43,1.4,1.37,1.34,1.31,1.29],"osmCount":3788,"D":{"N":128,"dx":11.7},"secs":114,"name":"Example: Jangwani valley, Dar es Salaam","retain":{"kind":"stays","hours":3},"upCount":2};
 SAMPLE.plotSeries = Array.from({ length: 109 }, (_, k) => ({ t: k * 300, d: k < 29 ? 0 : k < 33 ? 0.02 * (k - 28) : Math.min(0.59, 0.18 + (k - 33) * 0.0095) }));
-localStorage.removeItem('fc-unlocked'); localStorage.removeItem('fc-pay'); // the site is free now: no payments
+localStorage.removeItem('fc-unlocked'); localStorage.removeItem('fc-pay'); // from an older version
 const plotKey = () => S.site ? `${S.site[1].toFixed(3)},${S.site[0].toFixed(3)}` : '';
 function openSample() { renderResults(SAMPLE, { sample: true, btype: 'house' }); openModal('sampleModal'); }
 
-/* ================= FloodCheck Pro (paid): branded reports with an ID anyone can check, data download, my plots ================= */
-// Flood checks stay free. Pro is for estate agents, surveyors, engineers, developers, banks and insurers.
-// The server decides who is Pro (floodcheck-pay); the browser only keeps the private access code.
-const PAY_PHONE = '0695738861';
+/* ================= accounts, payment, saved work ================= */
+// Every tool works on a paid plot: a one-plot pass, or Pro for unlimited plots. The examples are open to everyone.
+// The server (floodcheck-pay) decides what is paid for. The browser keeps only a session token, so the person stays logged in.
+const PAY_PHONE = '0695738861', EXAMPLE = { ll: [39.2735, -6.8165], name: 'Jangwani, Dar es Salaam' };
 const tzs = (n) => 'TSh ' + Number(n).toLocaleString('en-US');
-S.proPlans = [{ code: 'pro30', name: 'Pro – 1 month', amount_tzs: 50000, days: 30 }, { code: 'pro90', name: 'Pro – 3 months', amount_tzs: 120000, days: 90 }, { code: 'pro365', name: 'Pro – 1 year', amount_tzs: 400000, days: 365 }];
-sb?.from('floodcheck_plans').select('code,name,amount_tzs,days').eq('kind', 'pro').eq('active', true).order('sort').then(({ data }) => { if (data?.length) S.proPlans = data; });
-S.proKey = JSON.parse(localStorage.getItem('fc-pro') || 'null'); // { token, ref, plan, amount }
-S.pro = null; // the server's view of the plan
-const isPro = () => !!S.pro?.pro;
-let proPoll = null;
+const LL = (en, s) => (S.lang === 'sw' ? s : en), trT = (s) => (window.FCSW ? FCSW.t(s) : s), day = (d) => new Date(d).toLocaleDateString('en-GB');
+S.proPlans = [{ code: 'plot7', name: 'One plot – 1 week', amount_tzs: 5000, days: 7 }, { code: 'pro30', name: 'Pro – 1 month', amount_tzs: 50000, days: 30 }, { code: 'pro90', name: 'Pro – 3 months', amount_tzs: 120000, days: 90 }, { code: 'pro365', name: 'Pro – 1 year', amount_tzs: 400000, days: 365 }];
+sb?.from('floodcheck_plans').select('code,name,amount_tzs,days').in('kind', ['pro', 'plot']).eq('active', true).order('sort').then(({ data }) => { if (data?.length) { S.proPlans = data; window.FCW?.onPro(); priceLine(); } });
+['fc-pro', 'fc-pro-old', 'fc-pass-land', 'fc-pro-plots', 'fc-pro-brand'].forEach((k) => localStorage.removeItem(k)); // from before accounts
+S.session = localStorage.getItem('fc-session') || ''; S.pro = null; S.work = []; // S.pro = the server's view of this account
+const isPro = () => !!S.pro?.pro, isPlotPlan = (code) => /^plot/.test(code || ''), passPlan = () => S.proPlans.find((p) => isPlotPlan(p.code));
+const llKey = (ll) => ll[1].toFixed(3) + ',' + ll[0].toFixed(3), nearLL = (a, b) => Math.hypot((a[1] - b[1]) * 111320, (a[0] - b[0]) * 111320 * Math.cos(a[1] * Math.PI / 180)) <= 250;
+const keyLL = (k) => { const [y, x] = k.split(',').map(Number); return [x, y]; };
+const mayUse = (ll) => !!ll && (isPro() || (S.pro?.plots || []).some((p) => Date.parse(p.until) > Date.now() && nearLL(keyLL(p.plot), ll)));
+const isExample = (ll) => !!ll && nearLL(EXAMPLE.ll, ll);
+let proPoll = null, afterPay = null; // afterPay = what to open once this land is paid for
 async function payApi(action, extra = {}) {
-  const r = await fetch(SB_URL + '/functions/v1/floodcheck-pay', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ action, ...extra }) });
-  const j = await r.json().catch(() => ({ error: 'Bad response' })); if (!r.ok) throw new Error(j.error || 'Error ' + r.status); return j;
+  const r = await fetch(SB_URL + '/functions/v1/floodcheck-pay', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ action, session: S.session, ...extra }) });
+  const j = await r.json().catch(() => ({ error: 'Bad response' }));
+  if (r.status === 401 && S.session && j.error === 'Log in again') signedOut();
+  if (!r.ok) throw new Error(j.error || 'Error ' + r.status); return j;
 }
+function signedOut() { S.session = ''; S.pro = null; S.work = []; localStorage.removeItem('fc-session'); acctChanged(); }
+function signedIn(j) { S.session = j.session; localStorage.setItem('fc-session', j.session); delete j.session; S.pro = j; acctChanged(); loadWork(); }
+function acctChanged() { $('#acctBtn span').textContent = S.pro ? S.pro.name.split(' ')[0] : LL('Log in', 'Ingia'); window.FCW?.onPro(); proSlot(); priceLine(); }
 async function proRefresh() {
-  if (!S.proKey) { S.pro = null; return null; }
-  const was = isPro();
-  try { S.pro = await payApi('status', { token: S.proKey.token }); }
-  catch (e) { if (/Unknown token/.test(e.message)) { S.proKey = null; S.pro = null; localStorage.removeItem('fc-pro'); } }
-  // a renewed plan starts without branding: put the saved company details back
-  const br = JSON.parse(localStorage.getItem('fc-pro-brand') || 'null');
-  if (isPro() && br && !S.pro.brand_name && !S.pro.brand_logo) { try { S.pro = await payApi('brand', { token: S.proKey.token, ...br }); } catch {} }
-  if (was !== isPro()) { window.FCW?.onPro(); proSlot(); if (isPro() && S.result) proSavePlot(S.result); }
-  return S.pro;
+  if (!S.session) return null;
+  const sig = () => JSON.stringify([S.pro?.pro, S.pro?.plots, S.pro?.open, S.pro?.name]), was = sig();
+  try { const v = await payApi('status'); if (!v.name) return S.pro; S.pro = v; } catch { return S.pro; }
+  if (was !== sig()) acctChanged(); return S.pro;
 }
-function proSaveKey(k) { S.proKey = k; localStorage.setItem('fc-pro', JSON.stringify(k)); }
+async function loadWork() { if (!S.session) return; try { S.work = (await payApi('work')).work; window.FCW?.onPro(); if ($('#acWork')) $('#acWork').innerHTML = workList(), wireWork(); } catch {} }
+function priceLine() { const el = $('#priceLine'), p = passPlan(); if (el && p) el.innerHTML = isPro() ? '' : LL(`One plot costs <b>${tzs(p.amount_tzs)}</b> for ${p.days} days, with every tool.`, `Kiwanja kimoja ni <b>${tzs(p.amount_tzs)}</b> kwa siku ${p.days}, pamoja na zana zote.`); }
+
+/* --- may this land be checked? if not: use a waiting pass, or pay --- */
+function needPlot(ll, plot, name, go) { // true = go on; false = the payment window opened, and go() runs when it is paid
+  if (mayUse(ll)) return true;
+  afterPay = { ll, plot, name, go }; openPro(); return false;
+}
+async function useHere() { // ties an unused pass to this land
+  const a = afterPay; S.pro = await payApi('unlock', { plot: llKey(a.ll) }); acctChanged(); closeModal('proModal'); afterPay = null; a.go();
+}
+
+/* --- saved work --- */
+async function saveWork(tool, ll, place, summary, setup) {
+  if (!S.session || !mayUse(ll)) return;
+  try { await payApi('work_save', { tool, plot: llKey(ll), place, lat: ll[1], lon: ll[0], summary, setup }); loadWork(); } catch (e) { console.warn('not saved', e.message); }
+}
+const TOOLN = (t) => ({ flood: LL('Flood check', 'Ukaguzi wa mafuriko'), harvest: LL('Rain harvest', 'Kuvuna mvua'), pond: LL('Water pond', 'Bwawa la maji'), farm: LL('Farming', 'Kilimo') }[t] || t);
+const workList = () => (S.work.length ? S.work.map((w) => `<button type="button" class="wk" data-wk="${esc(w.id)}"><b>${esc(TOOLN(w.tool))} · ${esc(trT(w.place || w.plot))}</b><span>${esc(w.summary.title || '')}</span><small>${day(w.updated_at)}</small></button>`).join('') : `<p class="helper">${LL('Every land you check is saved here by itself.', 'Kila ardhi unayokagua huhifadhiwa hapa yenyewe.')}</p>`);
+const wireWork = (root = document) => root.querySelectorAll('[data-wk]').forEach((b) => b.onclick = () => showWork(b.dataset.wk));
+function showWork(id) {
+  const w = S.work.find((x) => x.id === id); if (!w) return; clearInterval(proPoll); openModal('proModal'); const ll = [w.lon, w.lat], ok = mayUse(ll), s = w.summary;
+  $('#proT').textContent = LL('My work', 'Kazi zangu');
+  $('#proBody').innerHTML = `<div class="eyebrow">${esc(TOOLN(w.tool))} · ${day(w.updated_at)}</div><h3 class="h3">${esc(trT(w.place || w.plot))}</h3>
+    <div class="note"><b>${esc(s.title)}</b> ${esc(s.text)}</div>
+    <table class="dt"><tbody>${(s.rows || []).map((r) => `<tr><td>${esc(r[0])}</td><td class="n"><b>${esc(r[1])}</b></td></tr>`).join('')}</tbody></table>
+    <div class="row" style="margin-top:16px"><button class="btn primary" id="wkOpen">${ok ? LL('Open and change it', 'Fungua na ubadilishe') : LL(`Open this plot again: ${tzs(passPlan()?.amount_tzs || 0)}`, `Fungua kiwanja hiki tena: ${tzs(passPlan()?.amount_tzs || 0)}`)}</button><button class="btn ghost" id="wkBack">${LL('Back', 'Rudi')}</button><button class="btn ghost" id="wkDel" style="color:var(--red)">${LL('Delete', 'Futa')}</button></div>`;
+  $('#wkBack').onclick = drawPro;
+  $('#wkDel').onclick = async (e) => { if (e.target.dataset.sure) { S.work = S.work.filter((x) => x !== w); drawPro(); window.FCW?.onPro(); await payApi('work_delete', { id }).catch(() => {}); } else { e.target.dataset.sure = 1; e.target.textContent = LL('Delete for good?', 'Futa kabisa?'); } };
+  $('#wkOpen').onclick = () => { const go = () => openWork(w); if (needPlot(ll, null, w.place, go)) { closeModal('proModal'); go(); } };
+}
+function openWork(w) {
+  const ll = [w.lon, w.lat], poly = w.setup?.poly?.type === 'Polygon' ? w.setup.poly : null; map.jumpTo({ center: ll, zoom: 16 }); setSite(ll, poly, w.place);
+  if (w.tool === 'flood') { for (const k of ['storm', 'btype']) if (w.setup?.[k] && [...$('#' + k).options].some((o) => o.value === w.setup[k])) { $('#' + k).value = w.setup[k]; $('#' + k).dispatchEvent(new Event('change')); } FCW.own('flood'); goStep(4, true); $('#runBtn').click(); }
+  else { FCW.load = w.setup?.plan || null; FCW.loadRoofs = w.setup?.roofs?.length ? w.setup.roofs : null; FCW.loadSpot = w.setup?.spot || null; FCW.place = null; FCW.own(w.tool); }
+}
 
 /* --- on the result page --- */
-function proAfterRender(r) { proSlot(); if (isPro()) proSavePlot(r); }
+function clearSite() { S.site = null; S.plot = null; S.siteName = ''; $('#next1').disabled = $('#runBtn').disabled = $('#now1').disabled = true; $('#siteInfo').textContent = 'No land chosen yet.'; map.getSource('plot')?.setData({ type: 'FeatureCollection', features: [] }); }
+function proAfterRender(r) {
+  proSlot(); if (isExample(S.site) && !mayUse(S.site)) return;
+  const p = proSummary(r), lv = LV[r.level]; saveWork('flood', S.site, r.name || '', { title: LL(lv[1], lv[2]), text: $('#results .verdict p')?.innerText || '', rows: [[LL('Score', 'Alama'), p.score + '/100'], [LL('Water on the plot', 'Maji kwenye kiwanja'), fmt(p.depth_m, 2) + ' m'], [LL('Tested rain', 'Mvua iliyojaribiwa'), trT(p.storm)], [LL('Floods about every', 'Hufurika kila'), p.floods_every_years ? p.floods_every_years + LL(' years', ' (miaka)') : LL('rarely', 'mara chache')], [LL('Worst case, 1 in 100 years', 'Hali mbaya zaidi, mara 1 kwa miaka 100'), fmt(p.design_depth_m, 2) + ' m'], [LL('Hours above 15 cm', 'Saa juu ya sm 15'), fmt(p.water_hours, 1)]] }, { poly: S.plot, storm: $('#storm').value, btype: $('#btype').value });
+}
 function proSlot() {
-  const el = $('#proSlot'); if (!el) return;
+  const el = $('#proSlot'); if (!el) return; el.dataset.notr = '';
   el.innerHTML = isPro()
     ? `<div class="pro-box"><div class="eyebrow">FloodCheck Pro${S.pro.brand_name ? ' · ' + esc(S.pro.brand_name) : ''}</div>
-        <div class="row"><button class="btn primary sm" id="proPrint">Branded report with ID (PDF)</button><button class="btn tertiary sm" id="proCsv">Download data (CSV)</button><button class="btn ghost sm" id="proOpen">My plots and settings</button></div>
-        <div class="helper" id="proMsg">Each branded report gets an ID that banks and buyers can check on this site.</div></div>`
-    : `<div style="margin-top:12px"><button class="link" id="proOpen">FloodCheck Pro: your logo on the report, a report ID banks can check, data download →</button></div>`;
-  $('#proOpen').onclick = openPro;
-  $('#proPrint') && ($('#proPrint').onclick = proPrint);
-  $('#proCsv') && ($('#proCsv').onclick = proCsv);
+        <div class="row"><button class="btn primary sm" id="proPrint">${LL('Branded report with ID (PDF)', 'Ripoti yenye nembo na namba (PDF)')}</button><button class="btn tertiary sm" id="proCsv">${LL('Download data (CSV)', 'Pakua takwimu (CSV)')}</button><button class="btn ghost sm" id="proOpen">${LL('My account', 'Akaunti yangu')}</button></div>
+        <div class="helper" id="proMsg">${LL('Each branded report gets an ID that banks and buyers can check on this site.', 'Kila ripoti yenye nembo hupata namba ambayo benki na wanunuzi wanaweza kuikagua kwenye tovuti hii.')}</div></div>`
+    : isExample(S.site) && !mayUse(S.site) ? `<div class="demo" style="margin-top:12px"><b>${LL('This is an example.', 'Huu ni mfano.')}</b> ${LL('Now check your own land.', 'Sasa kagua ardhi yako.')} <button class="btn primary sm" id="proMine">${LL('Check my land', 'Kagua ardhi yangu')}</button></div>`
+    : `<div style="margin-top:12px" class="helper">${LL('Saved in your account.', 'Imehifadhiwa kwenye akaunti yako.')} <button class="link" id="proOpen">${LL('My account', 'Akaunti yangu')}</button></div>`;
+  $('#proOpen') && ($('#proOpen').onclick = openAccount); $('#proMine') && ($('#proMine').onclick = () => FCW.own('flood'));
+  $('#proPrint') && ($('#proPrint').onclick = proPrint); $('#proCsv') && ($('#proCsv').onclick = proCsv);
 }
 function proSummary(r) {
   return { level: r.level.replace(' ', ''), score: r.score, depth_m: r.mainStats.p90, floods_every_years: r.freqT || 0, design_depth_m: r.designDepth, water_hours: r.mainStats.hours,
     height_above_stream_m: r.handPlot, elevation_m: r.elev, storm: r.mainLabel, building: $('#btype').selectedOptions[0]?.text || '',
     storms: r.scan.map((s) => ({ T: s.T, depth_m: s.p90, hours: s.hours, rain_mm: s.P24 })) };
 }
-function proPlots() { try { return JSON.parse(localStorage.getItem('fc-pro-plots') || '[]'); } catch { return []; } }
-function proSavePlot(r, id) {
-  const k = plotKey(); if (!k || !S.site) return;
-  const all = proPlots(), old = all.find((p) => p.k === k);
-  const list = [{ k, name: r.name || k, lat: S.site[1], lon: S.site[0], level: r.level, depth: r.mainStats.p90, freq: r.freqT || 0, at: Date.now(), id: id || old?.id || '' }, ...all.filter((p) => p.k !== k)];
-  localStorage.setItem('fc-pro-plots', JSON.stringify(list.slice(0, 200)));
-}
 async function proPrint() {
   const r = S.result, b = $('#proPrint'); if (!r || !isPro()) return;
   b.disabled = true; b.textContent = 'Issuing report ID…';
   try {
-    const j = await payApi('certify', { token: S.proKey.token, plot: plotKey(), place: r.name || '', lat: S.site[1], lon: S.site[0], summary: proSummary(r) });
-    proSavePlot(r, j.id);
+    const j = await payApi('certify', { plot: plotKey(), place: r.name || '', lat: S.site[1], lon: S.site[0], summary: proSummary(r) });
     const url = location.origin + location.pathname + '#verify=' + j.id;
     $('#printBrand').innerHTML = `${S.pro.brand_logo ? `<img src="${esc(S.pro.brand_logo)}" alt="">` : ''}
       <div class="pb-main"><b>${esc(S.pro.brand_name || 'FloodCheck Pro')}</b>${S.pro.brand_contact ? `<span>${esc(S.pro.brand_contact)}</span>` : ''}<span>Flood risk report · ${esc(r.name || plotKey())} · ${new Date().toLocaleDateString('en-GB')}</span></div>
@@ -1910,76 +1950,6 @@ function proCsv() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `floodcheck-${plotKey().replace(',', '_')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-/* --- the Pro window: plans, payment, settings --- */
-function openPro() { clearInterval(proPoll); openModal('proModal'); drawPro(); const was = S.pro?.status; if (S.proKey) proRefresh().then(() => { if (S.pro?.status !== was && $('#proModal').classList.contains('open') && !$('#payName')) drawPro(); }); } // redraw only on a change, so typing is not lost
-function drawPro() {
-  if (isPro()) return drawProSettings();
-  if (S.proKey && S.pro?.status === 'pending') return proWait();
-  const st = S.pro;
-  $('#proBody').innerHTML = `
-    <p class="lead">Flood checks stay free for everyone. Pro adds the water tools and what professionals need.</p>
-    <ul class="reasons">
-      <li><b>Harvest rain water</b>: litres a year, the right tank and pond, and how much flood water you hold back</li>
-      <li><b>Fish pond</b>: water level month by month, when to fill it and how many fish</li>
-      <li><b>Farming and rain</b>: best planting dates, risk of a bad year and water to save the crop</li>
-      <li><b>AI help</b> in every tool, on your own land</li>
-      <li><b>Your logo and company name</b> on every PDF report</li>
-      <li><b>A report ID</b> on every report. Banks, buyers and lawyers check it on this site to see if the numbers were changed after the report was made.</li>
-      <li><b>Download the data</b> (CSV) for your own reports and drawings</li>
-      <li><b>My plots</b>: every plot you check is kept in one list</li></ul>
-    ${st?.status === 'expired' ? '<div class="note warn">Your Pro plan has ended. Choose a plan to renew.</div>' : ''}
-    <div class="kpis" style="grid-template-columns:1fr">${S.proPlans.map((p, i) => `<button class="kpi plan" data-plan="${esc(p.code)}" style="text-align:left;border:0;cursor:pointer">
-      <div class="k">${esc(p.name)}${i === S.proPlans.length - 1 ? ' <span class="tag info">Best value</span>' : ''}</div><div class="v">${tzs(p.amount_tzs)}</div><div class="s">Unlimited plots for ${p.days} days</div></button>`).join('')}</div>
-    <div class="helper">Pay by M-Pesa, Airtel Money, Mixx by Yas or HaloPesa to <b>${PAY_PHONE}</b>. Pro starts by itself when your payment arrives.</div>
-    <details style="margin-top:16px"><summary>I already have Pro (use it on this phone or computer)</summary>
-      <div class="field" style="margin-top:8px"><label class="lbl" for="proCode">Pro access code</label><input class="inp" id="proCode" autocomplete="off" spellcheck="false" maxlength="64"></div>
-      <button class="btn secondary sm" id="proUse">Use this code</button></details>
-    <div id="proMsg2"></div>`;
-  document.querySelectorAll('#proBody .plan').forEach((b) => b.onclick = () => proPayForm(b.dataset.plan));
-  $('#proUse').onclick = async () => {
-    const t = $('#proCode').value.trim();
-    try { const v = await payApi('status', { token: t }); proSaveKey({ token: t, ref: v.ref, plan: v.plan, amount: v.amount_tzs }); S.pro = v; window.FCW?.onPro(); proSlot(); drawPro(); }
-    catch (e) { $('#proMsg2').innerHTML = `<div class="note err">${esc(/Unknown token|No access token/.test(e.message) ? 'This code is not valid.' : e.message)}</div>`; }
-  };
-}
-function proPayForm(code) {
-  const p = S.proPlans.find((x) => x.code === code); if (!p) return;
-  $('#proBody').innerHTML = `
-    <div class="verdict" style="margin-bottom:16px"><div class="eyebrow">${esc(p.name)}</div><div class="big">${tzs(p.amount_tzs)}</div></div>
-    <ol style="padding-left:20px;margin:0 0 16px">
-      <li>Fill in the name and number you will pay from, then press <b>Continue</b>.</li>
-      <li>Send <b>${tzs(p.amount_tzs)}</b> to <b>${PAY_PHONE}</b> by M-Pesa, Airtel Money, Mixx by Yas or HaloPesa.</li>
-      <li>Pro starts by itself when the payment arrives, usually within 2 minutes.</li></ol>
-    <div class="field"><label class="lbl" for="payName">Full name on your mobile money account</label><input class="inp" id="payName" autocomplete="name" maxlength="80" placeholder="e.g. Asha Juma Mwinyi"></div>
-    <div class="field"><label class="lbl" for="payPhone">Phone number you pay from</label><input class="inp" id="payPhone" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="07xx xxx xxx"><div class="helper">We match your payment by this name and number.</div></div>
-    <div class="row"><button class="btn secondary" id="payBack">Back</button><button class="btn primary" id="payGo">Continue</button></div>
-    <div id="payMsg"></div>`;
-  $('#payBack').onclick = drawPro;
-  $('#payGo').onclick = async () => {
-    $('#payGo').disabled = true;
-    try {
-      const j = await payApi('request', { plan: p.code, name: $('#payName').value, phone: $('#payPhone').value });
-      proSaveKey({ token: j.token, ref: j.ref, plan: j.plan, amount: j.amount_tzs }); S.pro = { status: 'pending', ref: j.ref }; proWait();
-    } catch (e) { $('#payMsg').innerHTML = `<div class="note err">${esc(e.message)}</div>`; $('#payGo').disabled = false; }
-  };
-}
-function proWait() {
-  const draw = () => {
-    const st = S.pro || {};
-    $('#proBody').innerHTML = `<div class="verdict"><div class="eyebrow">Reference ${esc(S.proKey.ref)}</div><div class="big">Send ${tzs(S.proKey.amount || 0)} to ${PAY_PHONE}</div>
-      <p>${st.checking ? 'Your payment message arrived and is being checked by hand. This usually takes a few hours.' : 'Waiting for the payment message… this page checks every few seconds. You can close it: Pro starts by itself when the payment arrives.'}</p></div>
-      <div class="bar" style="margin-top:16px"><i style="width:100%;animation:pulse 1.6s ease-in-out infinite"></i></div>
-      <div class="helper" style="margin-top:12px">Not started after 30 minutes? Call or WhatsApp ${PAY_PHONE} and give reference <b>${esc(S.proKey.ref)}</b>.</div>`;
-  };
-  draw(); clearInterval(proPoll);
-  const tick = async () => {
-    if (!$('#proModal').classList.contains('open')) { clearInterval(proPoll); return; }
-    await proRefresh();
-    if (isPro()) { clearInterval(proPoll); drawPro(); } else if (S.pro?.status === 'pending') draw(); else { clearInterval(proPoll); drawPro(); }
-  };
-  proPoll = setInterval(tick, 5000); tick();
-  setTimeout(() => clearInterval(proPoll), 30 * 60e3);
-}
 async function shrinkLogo(f) {
   const img = await createImageBitmap(f), s = Math.min(1, 320 / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
@@ -1989,39 +1959,113 @@ async function shrinkLogo(f) {
   if (u.length > 145000) throw new Error('too big');
   return u;
 }
-function drawProSettings() {
-  const st = S.pro, plots = proPlots();
-  let logo = st.brand_logo || '';
-  $('#proBody').innerHTML = `
-    <div class="note ok"><b>FloodCheck Pro is active</b>${st.expires_at ? ` until ${new Date(st.expires_at).toLocaleDateString('en-GB')}` : ''}.</div>
-    <div class="eyebrow" style="margin-top:16px">Your company on reports</div>
-    <div class="field"><label class="lbl" for="brName">Company or your name</label><input class="inp" id="brName" maxlength="80" value="${esc(st.brand_name)}" placeholder="e.g. Asha Real Estate Ltd"></div>
-    <div class="field"><label class="lbl" for="brContact">Phone, email or website</label><input class="inp" id="brContact" maxlength="120" value="${esc(st.brand_contact)}" placeholder="e.g. 0712 345 678"></div>
-    <div class="field"><label class="lbl" for="brLogo">Logo (PNG or JPG)</label>
-      <div class="row" style="align-items:center"><img id="brPrev" alt="" style="height:48px;max-width:160px;${logo ? '' : 'display:none'}" src="${esc(logo)}"><input type="file" id="brLogo" accept="image/png,image/jpeg,image/webp"><button class="btn ghost sm" id="brNoLogo" ${logo ? '' : 'hidden'}>Remove logo</button></div></div>
-    <div class="row"><button class="btn primary sm" id="brSave">Save</button></div><div id="brMsg"></div>
-    <div class="eyebrow" style="margin-top:20px">My plots (${plots.length})</div>
-    ${plots.length ? `<table class="dt"><thead><tr><th>Plot</th><th>Risk</th><th class="n">Water</th><th>Report ID</th></tr></thead><tbody>${plots.map((p) => `<tr>
-      <td><a href="#@${(+p.lat).toFixed(5)},${(+p.lon).toFixed(5)}" data-close>${esc(p.name)}</a><br><small>${new Date(p.at).toLocaleDateString('en-GB')}</small></td>
-      <td>${esc((LV[p.level] || ['', p.level])[1])}</td><td class="n">${fmt(p.depth, 2)} m</td><td>${p.id ? `<a href="#verify=${esc(p.id)}">${esc(p.id)}</a>` : '–'}</td></tr>`).join('')}</tbody></table>`
-      : '<p class="helper">Plots you check while Pro is active appear here.</p>'}
-    <div class="eyebrow" style="margin-top:20px">Use Pro on another phone or computer</div>
-    <p class="helper">Open FloodCheck there, press “FloodCheck Pro”, then “I already have Pro”, and enter this code. Keep it private: anyone with it can make reports in your name.</p>
-    <div class="row" style="align-items:center"><code style="user-select:all;word-break:break-all">${esc(S.proKey.token)}</code><button class="btn ghost sm" id="proCopy">Copy</button></div>`;
-  $('#brLogo').onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try { logo = await shrinkLogo(f); $('#brPrev').src = logo; $('#brPrev').style.display = ''; $('#brNoLogo').hidden = false; }
-    catch { $('#brMsg').innerHTML = '<div class="note err">Could not use this picture. Try a smaller PNG or JPG.</div>'; }
-  };
-  $('#brNoLogo').onclick = () => { logo = ''; $('#brPrev').style.display = 'none'; $('#brNoLogo').hidden = true; };
-  $('#brSave').onclick = async () => {
-    $('#brSave').disabled = true;
-    try { S.pro = await payApi('brand', { token: S.proKey.token, name: $('#brName').value, contact: $('#brContact').value, logo }); localStorage.setItem('fc-pro-brand', JSON.stringify({ name: S.pro.brand_name, contact: S.pro.brand_contact, logo })); $('#brMsg').innerHTML = '<div class="note ok">Saved. Your next branded reports use these details.</div>'; proSlot(); }
-    catch (e) { $('#brMsg').innerHTML = `<div class="note err">${esc(e.message)}</div>`; }
-    $('#brSave').disabled = false;
-  };
-  $('#proCopy').onclick = () => { navigator.clipboard?.writeText(S.proKey.token); $('#proCopy').textContent = 'Copied'; };
+/* --- the account window: prices, sign up, log in, payment, my work --- */
+function openPro() { clearInterval(proPoll); openModal('proModal'); drawPro(); const was = JSON.stringify(S.pro); proRefresh().then(() => { if (JSON.stringify(S.pro) !== was && $('#proModal').classList.contains('open') && !$('#proBody input')) drawPro(); }); } // redraw only on a change, so typing is not lost
+function openAccount() { afterPay = null; if (S.pro) return openPro(); clearInterval(proPoll); openModal('proModal'); if (S.session) { $('#proBody').innerHTML = `<p class="helper">${LL('Loading…', 'Inapakia…')}</p>`; proRefresh().then(drawPro); } else drawLogin(); }
+const errBox = (id, e) => { $(id).innerHTML = `<div class="note err" role="alert">${esc(trT(/fetch|network/i.test(e.message) ? 'No internet. Try again.' : e.message))}</div>`; };
+const FONE = () => (S.pro?.phone ? '0' + S.pro.phone.slice(3) : '');
+const field = (id, label, attrs, help = '') => `<div class="field"><label class="lbl" for="${id}">${label}</label><input class="inp" id="${id}" ${attrs}>${help ? `<div class="helper">${help}</div>` : ''}</div>`;
+const F_PHONE = (mail) => field('acPhone', mail ? LL('Phone number or email', 'Namba ya simu au barua pepe') : LL('Phone number', 'Namba ya simu'), (mail ? 'type="text"' : 'type="tel" inputmode="tel"') + ' autocomplete="username" maxlength="120" placeholder="07xx xxx xxx"');
+const PLACE = () => afterPay && `<b>${esc(afterPay.name || afterPay.ll[1].toFixed(4) + ', ' + afterPay.ll[0].toFixed(4))}</b>`;
+const planCards = (list) => `<div class="kpis" style="grid-template-columns:1fr">${list.map((p) => `<button class="kpi plan" data-plan="${esc(p.code)}" style="text-align:left;border:0;cursor:pointer">
+      <div class="k">${esc(trT(p.name))}${p === S.proPlans[S.proPlans.length - 1] ? ` <span class="tag info">${LL('Best value', 'Nafuu zaidi')}</span>` : ''}</div><div class="v">${tzs(p.amount_tzs)}</div><div class="s">${isPlotPlan(p.code) ? LL(`One land, all 4 tools and AI, for ${p.days} days`, `Ardhi moja, zana zote 4 na AI, kwa siku ${p.days}`) : LL(`Unlimited lands for ${p.days} days, your logo and report IDs`, `Ardhi bila kikomo kwa siku ${p.days}, nembo yako na namba za ripoti`)}</div></button>`).join('')}</div>`;
+const wirePlans = () => document.querySelectorAll('#proBody .plan').forEach((b) => b.onclick = () => payForm(b.dataset.plan));
+
+function drawPro() {
+  clearInterval(proPoll); $('#proBody').dataset.notr = ''; $('#proT').dataset.notr = '';
+  const a = afterPay, st = S.pro; if (a && mayUse(a.ll)) { closeModal('proModal'); afterPay = null; return a.go(); }
+  $('#proT').textContent = st && !a ? LL('My account', 'Akaunti yangu') : LL('Prices', 'Bei');
+  if (a && st?.open) { // paid already: choose the land for the pass
+    $('#proBody').innerHTML = `<p class="lead">${LL(`Use your pass on ${PLACE()}?`, `Utumie pasi yako kwa ${PLACE()}?`)}</p><p>${LL('It works on this land only and cannot be moved.', 'Itafanya kazi kwenye ardhi hii tu na haiwezi kuhamishwa.')}</p>
+      <div class="row"><button class="btn primary" id="paYes">${LL('Yes, use it here', 'Ndiyo, itumie hapa')}</button><button class="btn tertiary" id="paNo">${LL('Choose other land', 'Chagua ardhi nyingine')}</button></div><div id="payMsg"></div>`;
+    $('#paYes').onclick = async (e) => { e.target.disabled = true; try { await useHere(); } catch (x) { errBox('#payMsg', x); e.target.disabled = false; } };
+    $('#paNo').onclick = () => { afterPay = null; closeModal('proModal'); goStep(1); }; return;
+  }
+  if (st?.pending && (a || !st.pro && !st.plots.length && !st.open)) return payWait();
+  if (st && !a) return drawAccount();
+  $('#proBody').innerHTML = `<p class="lead">${a ? LL(`Check ${PLACE()}`, `Kagua ${PLACE()}`) : LL('Pay for one land, or for as many as you want.', 'Lipia ardhi moja, au nyingi unavyotaka.')}</p>
+    ${st?.ended ? `<div class="note warn">${LL('Your last plan has ended. Your saved work is still here.', 'Mpango wako uliopita umeisha. Kazi zako bado zipo.')}</div>` : ''}
+    ${planCards(S.proPlans)}
+    <div class="helper">${LL(`Pay by M-Pesa, Airtel Money, Mixx by Yas or HaloPesa to <b>${PAY_PHONE}</b>. It opens by itself when your payment arrives.`, `Lipa kwa M-Pesa, Airtel Money, Mixx by Yas au HaloPesa kwenda <b>${PAY_PHONE}</b>. Inafunguka yenyewe malipo yakifika.`)}</div>
+    ${st ? '' : `<p style="margin-top:16px">${LL('Paid before?', 'Umeshalipa?')} <button class="link" id="acLogin">${LL('Log in', 'Ingia')}</button></p>`}`;
+  wirePlans(); $('#acLogin') && ($('#acLogin').onclick = drawLogin);
 }
+function drawLogin() {
+  $('#proBody').dataset.notr = ''; $('#proT').dataset.notr = ''; $('#proT').textContent = LL('Log in', 'Ingia');
+  $('#proBody').innerHTML = `<form id="acF">${F_PHONE(true)}${field('acPass', LL('Password', 'Nenosiri'), 'type="password" autocomplete="current-password" maxlength="100"')}
+    <button class="btn primary" id="acGo">${LL('Log in', 'Ingia')}</button></form><div id="payMsg"></div>
+    <p style="margin-top:16px"><button class="link" id="acForgot">${LL('Forgot password?', 'Umesahau nenosiri?')}</button></p><p>${LL('New here?', 'Mgeni hapa?')} <button class="link" id="acNew">${LL('Create an account', 'Fungua akaunti')}</button></p>`;
+  $('#acF').onsubmit = async (e) => { e.preventDefault(); $('#acGo').disabled = true; try { signedIn(await payApi('login', { phone: $('#acPhone').value, password: $('#acPass').value })); drawPro(); } catch (x) { errBox('#payMsg', x); $('#acGo').disabled = false; } };
+  $('#acForgot').onclick = drawForgot; $('#acNew').onclick = () => payForm(null);
+}
+function drawForgot() {
+  $('#proT').textContent = LL('New password', 'Nenosiri jipya');
+  $('#proBody').innerHTML = `<p>${LL('Type the transaction ID from the SMS you got when you paid for FloodCheck.', 'Andika namba ya muamala iliyo kwenye SMS uliyopata ulipolipia FloodCheck.')}</p><form id="acF">${F_PHONE()}${field('acTxn', LL('Transaction ID', 'Namba ya muamala'), 'autocomplete="off" autocapitalize="characters" maxlength="30"')}${field('acPass', LL('New password', 'Nenosiri jipya'), 'type="password" autocomplete="new-password" minlength="6" maxlength="100"')}
+    <div class="row"><button type="button" class="btn secondary" id="acBack">${LL('Back', 'Rudi')}</button><button class="btn primary" id="acGo">${LL('Save', 'Hifadhi')}</button></div></form><div id="payMsg"></div><p class="helper">${LL(`No SMS? Call or WhatsApp ${PAY_PHONE} from your number.`, `Huna SMS? Piga simu au WhatsApp ${PAY_PHONE} kwa namba yako.`)}</p>`;
+  $('#acBack').onclick = drawLogin;
+  $('#acF').onsubmit = async (e) => { e.preventDefault(); $('#acGo').disabled = true; try { signedIn(await payApi('reset', { phone: $('#acPhone').value, txn: $('#acTxn').value, password: $('#acPass').value })); drawPro(); } catch (x) { errBox('#payMsg', x); $('#acGo').disabled = false; } };
+}
+function payForm(code) { // code null = only open an account
+  const p = S.proPlans.find((x) => x.code === code), me = S.pro; $('#proT').textContent = p ? LL('Pay', 'Lipa') : LL('Create an account', 'Fungua akaunti');
+  $('#proBody').innerHTML = `${p ? `<div class="verdict" style="margin-bottom:16px"><div class="eyebrow">${esc(trT(p.name))}</div><div class="big">${tzs(p.amount_tzs)}</div></div>` : ''}<form id="acF">
+    ${field('payName', LL('Full name on your mobile money account', 'Jina kamili kwenye akaunti yako ya pesa ya simu'), `autocomplete="name" maxlength="80" placeholder="Asha Juma Mwinyi" value="${esc(me?.name || '')}"`)}
+    ${field('payPhone', p ? LL('Phone number you pay from', 'Namba ya simu utakayolipia') : LL('Phone number', 'Namba ya simu'), `type="tel" inputmode="tel" autocomplete="${me ? 'tel' : 'username'}" maxlength="16" placeholder="07xx xxx xxx" value="${esc(FONE())}"`, p ? LL('We match your payment by this name and number.', 'Tunatambua malipo yako kwa jina na namba hii.') : '')}
+    ${me ? '' : field('acPass', LL('Choose a password', 'Chagua nenosiri'), 'type="password" autocomplete="new-password" minlength="6" maxlength="100"', LL('With your number and password you can come back on any phone and find your work.', 'Kwa namba na nenosiri lako unaweza kurudi kwenye simu yoyote na kukuta kazi zako.'))}
+    <div class="row"><button type="button" class="btn secondary" id="payBack">${LL('Back', 'Rudi')}</button><button class="btn primary" id="payGo">${LL('Continue', 'Endelea')}</button></div></form><div id="payMsg"></div>
+    ${me ? '' : `<p style="margin-top:16px">${LL('Have an account?', 'Una akaunti?')} <button class="link" id="acLogin">${LL('Log in', 'Ingia')}</button></p>`}`;
+  $('#payBack').onclick = p ? drawPro : drawLogin; $('#acLogin') && ($('#acLogin').onclick = drawLogin);
+  $('#acF').onsubmit = async (e) => {
+    e.preventDefault(); $('#payGo').disabled = true; const name = $('#payName').value, phone = $('#payPhone').value;
+    try { if (!S.session) signedIn(await payApi('signup', { name, phone, password: $('#acPass').value })); if (p) { S.pro = await payApi('request', { plan: p.code, name, phone }); payWait(); } else drawPro(); }
+    catch (x) { if (S.pro && $('#acPass')) payForm(code); errBox('#payMsg', x); $('#payGo').disabled = false; }
+  };
+}
+function payWait() {
+  const have = () => JSON.stringify([S.pro?.pro, S.pro?.open]), was = have(), show = () => { const w = S.pro?.pending; if (!w) return;
+    $('#proT').textContent = LL('Pay', 'Lipa');
+    $('#proBody').innerHTML = `<div class="verdict"><div class="eyebrow">${LL('Reference', 'Kumbukumbu')} ${esc(w.ref)}</div><div class="big">${LL(`Send ${tzs(w.amount_tzs)} to ${PAY_PHONE}`, `Tuma ${tzs(w.amount_tzs)} kwenda ${PAY_PHONE}`)}</div>
+      <p>${w.checking ? LL('Your payment message arrived and is being checked by hand. This usually takes a few hours.', 'Ujumbe wa malipo yako umefika na unakaguliwa na mtu. Kwa kawaida huchukua saa chache.') : LL('M-Pesa, Airtel Money, Mixx by Yas or HaloPesa. This page opens by itself when the money arrives, usually within 2 minutes. You can close it and come back.', 'M-Pesa, Airtel Money, Mixx by Yas au HaloPesa. Ukurasa huu unafunguka wenyewe pesa ikifika, kwa kawaida ndani ya dakika 2. Unaweza kuufunga na kurudi.')}</p></div>
+      <div class="bar" style="margin-top:16px"><i style="width:100%;animation:pulse 1.6s ease-in-out infinite"></i></div>
+      <div class="helper" style="margin-top:12px">${LL(`Not opened after 30 minutes? Call or WhatsApp ${PAY_PHONE} and give reference <b>${esc(w.ref)}</b>.`, `Haijafunguka baada ya dakika 30? Piga simu au WhatsApp ${PAY_PHONE} na utaje kumbukumbu <b>${esc(w.ref)}</b>.`)}</div>
+      <p style="margin-top:12px"><button class="link" id="payOther">${LL('Choose another plan', 'Chagua mpango mwingine')}</button></p>`;
+    $('#payOther').onclick = () => { clearInterval(proPoll); $('#proBody').innerHTML = planCards(S.proPlans); wirePlans(); }; };
+  show(); clearInterval(proPoll); let last = JSON.stringify(S.pro?.pending); const t0 = Date.now();
+  proPoll = setInterval(async () => {
+    if (!$('#proModal').classList.contains('open') || Date.now() - t0 > 30 * 60e3) return clearInterval(proPoll);
+    await proRefresh(); if (!$('#payOther')) return; const now = JSON.stringify(S.pro?.pending);
+    if (have() !== was || !S.pro?.pending) { clearInterval(proPoll); drawPro(); } else if (now !== last) { last = now; show(); }
+  }, 5000);
+}
+function drawAccount() {
+  const st = S.pro, plots = st.plots, p = passPlan(); $('#proT').textContent = LL('My account', 'Akaunti yangu');
+  $('#proBody').innerHTML = `<p class="lead">${esc(st.name)} <span class="helper">${esc(FONE() || st.email || '')}</span></p>
+    ${st.pro ? `<div class="note ok"><b>${LL('Everything is open', 'Kila kitu kiko wazi')}</b>${st.until ? ` ${LL('until', 'hadi')} ${day(st.until)}` : ''}.</div>` : ''}
+    ${st.open ? `<div class="note ok"><b>${LL('Your pass is ready.', 'Pasi yako iko tayari.')}</b> ${LL(`Choose your land before ${day(st.open_until)}.`, `Chagua ardhi yako kabla ya ${day(st.open_until)}.`)} <button class="btn primary sm" id="acLand">${LL('Choose my land', 'Chagua ardhi yangu')}</button></div>` : ''}
+    ${plots.map((x) => { const ll = keyLL(x.plot), w = S.work.find((k) => nearLL([k.lon, k.lat], ll)); return `<div class="note ok"><b>${esc(trT(w?.place || x.plot))}</b> ${LL('is open until', 'iko wazi hadi')} ${day(x.until)}. <button class="btn primary sm" data-pl="${esc(x.plot)}">${LL('Open', 'Fungua')}</button></div>`; }).join('')}
+    ${st.pending ? `<div class="note warn">${LL('Waiting for payment', 'Inasubiri malipo')} ${esc(st.pending.ref)}: ${tzs(st.pending.amount_tzs)} <button class="link" id="acPend">${LL('How to pay', 'Jinsi ya kulipa')}</button></div>` : ''}
+    ${st.ended ? `<div class="note warn">${LL('Your last plan has ended. Your saved work is still here.', 'Mpango wako uliopita umeisha. Kazi zako bado zipo.')}</div>` : ''}
+    <h3 class="h3" style="margin-top:20px">${LL('My work', 'Kazi zangu')}</h3><div id="acWork">${workList()}</div>
+    ${st.pro ? `<details style="margin-top:20px"><summary>${LL('Your company on reports', 'Kampuni yako kwenye ripoti')}</summary><div style="margin-top:12px">
+      ${field('brName', LL('Company or your name', 'Jina la kampuni au lako'), `maxlength="80" value="${esc(st.brand_name)}" placeholder="Asha Real Estate Ltd"`)}${field('brContact', LL('Phone, email or website', 'Simu, barua pepe au tovuti'), `maxlength="120" value="${esc(st.brand_contact)}" placeholder="0712 345 678"`)}
+      <div class="field"><label class="lbl" for="brLogo">${LL('Logo (PNG or JPG)', 'Nembo (PNG au JPG)')}</label><div class="row" style="align-items:center"><img id="brPrev" alt="" style="height:48px;max-width:160px;${st.brand_logo ? '' : 'display:none'}" src="${esc(st.brand_logo)}"><input type="file" id="brLogo" accept="image/png,image/jpeg,image/webp"><button class="btn ghost sm" id="brNoLogo" ${st.brand_logo ? '' : 'hidden'}>${LL('Remove logo', 'Ondoa nembo')}</button></div></div>
+      <button class="btn primary sm" id="brSave">${LL('Save', 'Hifadhi')}</button><div id="brMsg"></div></div></details>` : `<h3 class="h3" style="margin-top:20px">${LL('Check more land', 'Kagua ardhi zaidi')}</h3>${planCards(S.proPlans)}`}
+    <details style="margin-top:20px"><summary>${LL('Password and account', 'Nenosiri na akaunti')}</summary><form id="pwF" style="margin-top:12px">${field('pwOld', LL('Old password', 'Nenosiri la zamani'), 'type="password" autocomplete="current-password" maxlength="100"')}${field('pwNew', LL('New password', 'Nenosiri jipya'), 'type="password" autocomplete="new-password" minlength="6" maxlength="100"')}
+      <div class="row"><button class="btn tertiary sm">${LL('Change password', 'Badili nenosiri')}</button><button type="button" class="btn ghost sm" id="acClose" style="color:var(--red)">${LL('Delete my account', 'Futa akaunti yangu')}</button></div></form><div id="pwMsg"></div></details>
+    <p style="margin-top:20px"><button class="btn ghost sm" id="acOut">${LL('Log out', 'Toka')}</button></p>`;
+  wirePlans(); wireWork($('#proBody')); const goal = () => (FCW.goal || 'flood');
+  $('#acLand') && ($('#acLand').onclick = () => { closeModal('proModal'); FCW.own(goal()); }); $('#acPend') && ($('#acPend').onclick = payWait);
+  document.querySelectorAll('#proBody [data-pl]').forEach((b) => b.onclick = () => { const ll = keyLL(b.dataset.pl), w = S.work.find((k) => nearLL([k.lon, k.lat], ll)); closeModal('proModal'); const at = w ? [w.lon, w.lat] : ll; map.jumpTo({ center: at, zoom: 16 }); setSite(at, w?.setup?.poly || null, w?.place || b.dataset.pl); FCW.home(); });
+  $('#acOut').onclick = async () => { await payApi('logout').catch(() => {}); signedOut(); closeModal('proModal'); };
+  $('#pwF').onsubmit = async (e) => { e.preventDefault(); try { signedIn(await payApi('password', { old: $('#pwOld').value, password: $('#pwNew').value })); $('#pwF').reset(); $('#pwMsg').innerHTML = `<div class="note ok">${LL('Password changed.', 'Nenosiri limebadilishwa.')}</div>`; } catch (x) { errBox('#pwMsg', x); } };
+  $('#acClose').onclick = async (e) => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = LL('Delete everything for good? Type your old password, then press again', 'Futa kila kitu kabisa? Andika nenosiri la zamani, kisha bonyeza tena'); return; } try { await payApi('close', { old: $('#pwOld').value }); signedOut(); closeModal('proModal'); } catch (x) { errBox('#pwMsg', x); } };
+  if (!st.pro) return; let logo = st.brand_logo || '';
+  $('#brLogo').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { logo = await shrinkLogo(f); $('#brPrev').src = logo; $('#brPrev').style.display = ''; $('#brNoLogo').hidden = false; } catch { $('#brMsg').innerHTML = `<div class="note err">${LL('Could not use this picture. Try a smaller PNG or JPG.', 'Picha hii haikufaa. Jaribu PNG au JPG ndogo zaidi.')}</div>`; } };
+  $('#brNoLogo').onclick = () => { logo = ''; $('#brPrev').style.display = 'none'; $('#brNoLogo').hidden = true; };
+  $('#brSave').onclick = async () => { $('#brSave').disabled = true;
+    try { S.pro = await payApi('brand', { name: $('#brName').value, contact: $('#brContact').value, logo }); $('#brMsg').innerHTML = `<div class="note ok">${LL('Saved.', 'Imehifadhiwa.')}</div>`; proSlot(); } catch (x) { errBox('#brMsg', x); }
+    $('#brSave').disabled = false; };
+}
+$('#acctBtn').onclick = openAccount; acctChanged();
 
 /* --- anyone can check a report ID (#verify=FCR-ABCD-1234) --- */
 function openVerify(id) {
@@ -2050,7 +2094,7 @@ async function verifyGo() {
       <p class="helper">Compare these numbers with the printed report. If they are different, the report was changed. <a href="#@${ll}" data-close>Show this plot on the map</a></p>`;
   } catch (e) { out.innerHTML = `<div class="note err"><b>Not found.</b> ${esc(e.message)}</div>`; }
 }
-proRefresh();
+proRefresh().then(loadWork);
 
 /* ================= 3D flood video ================= */
 async function makeVideo() {
@@ -2251,7 +2295,7 @@ async function compareEvent(ev) {
     // the model must replay the real rain of that day
     if (!(S.pastReplay && S.result && $('#pastDate').value === ev.date)) {
       $('#storm').value = 'past'; $('#storm').dispatchEvent(new Event('change')); $('#pastDate').value = ev.date;
-      closeModal('cmpModal'); await runAssessment(); openModal('cmpModal');
+      closeModal('cmpModal'); await runAssessment({ free: true }); openModal('cmpModal');
     }
     const D = S.model.D;
     say('<b>Fetching the satellite pictures…</b> radar (Sentinel-1) and photo (Sentinel-2) for that date.');
@@ -2318,6 +2362,7 @@ function goStep(n, force) {
 document.querySelectorAll('#stepper button').forEach((b) => b.onclick = () => goStep(+b.dataset.step));
 document.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => goStep(+b.dataset.back));
 $('#next1').onclick = () => { if (!window.FCW?.next()) goStep(2); };
+$('#now1').onclick = () => { goStep(4, true); $('#runBtn').click(); }; // the usual choices: a very big storm and a normal house
 $('#next2').onclick = () => goStep(3);
 // turn hidden selects into big tap cards; option text "Title|small line"
 function chipify(sel) {
@@ -2381,7 +2426,7 @@ $('#sampleLink').onclick = (e) => { e.preventDefault(); openSample(); };
 $('#proLink').onclick = (e) => { e.preventDefault(); openPro(); };
 $('#verifyLink').onclick = (e) => { e.preventDefault(); openVerify(''); };
 $('#lang').onchange = () => { S.lang = $('#lang').value; localStorage.setItem('fc-lang', S.lang); if (S.result) renderResults(S.result); window.FCSW && FCSW.setSw(S.lang === 'sw'); window.FCW?.relang(); };
-if (localStorage.getItem('fc-lang') === 'sw' || (!localStorage.getItem('fc-lang') && /^sw/i.test(navigator.language || ''))) { $('#lang').value = 'sw'; S.lang = 'sw'; window.FCSW && FCSW.setSw(true); }
+if (localStorage.getItem('fc-lang') === 'sw' || (!localStorage.getItem('fc-lang') && /^sw/i.test(navigator.language || ''))) { $('#lang').value = 'sw'; S.lang = 'sw'; window.FCSW && FCSW.setSw(true); acctChanged(); }
 function readHash() {
   const h = location.hash;
   if (h === '#admin') { openAdmin(); return; }
@@ -2576,6 +2621,10 @@ function admPayHTML(d) {
   <table class="dt"><thead><tr><th>When</th><th>From</th><th>Read as</th><th>Result</th></tr></thead><tbody>
   ${d.sms.map((m) => `<tr data-sid="${+m.id}"><td>${new Date(m.created_at).toLocaleString()}</td><td>${esc(m.sender)}</td><td>${m.amount_tzs ? 'TSh ' + Number(m.amount_tzs).toLocaleString() : '—'} · ${esc(m.payer_name || '?')} · ${esc(m.payer_phone || '?')}</td><td>${m.balance_tzs != null ? `<div class="helper">Balance TSh ${Number(m.balance_tzs).toLocaleString()} · ${m.trusted ? 'verified' : 'not verified'}</div>` : ''}${esc(m.result || '')}${m.balance_tzs != null && !m.trusted ? ' <button class="btn ghost sm" data-st>This is real</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="helper">None yet.</td></tr>'}
   </tbody></table>
+  <h3 class="h3" style="font-size:16px;margin:32px 0 8px">People (${(d.accounts || []).length})</h3>
+  ${d.new_password ? `<div class="note ok">New password for ${esc(d.new_password.phone)}: <code style="user-select:all">${esc(d.new_password.pass)}</code>. Give it only to the person calling from that number. They can change it in their account.</div>` : ''}
+  <table class="dt"><thead><tr><th>Name</th><th>Phone</th><th>Last seen</th><th></th></tr></thead><tbody>${(d.accounts || []).map((a) => `<tr data-acc="${esc(a.id)}"><td>${esc(a.name)}</td><td>${esc(a.phone || a.email || '')}</td><td>${new Date(a.last_seen_at).toLocaleDateString('en-GB')}</td>
+    <td style="white-space:nowrap"><label><input type="checkbox" data-free ${a.free ? 'checked' : ''}> Free access</label> ${a.phone ? '<button class="btn ghost sm" data-newpass>New password</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="helper">Nobody yet.</td></tr>'}</tbody></table>
   <h3 class="h3" style="font-size:16px;margin:32px 0 8px">Phones that approve payments</h3>
   ${d.new_device_key ? `<div class="note ok">Pairing key — type it into the FloodCheck Pay app now. It is shown only once:<div class="mono" style="font-size:20px;margin-top:8px;user-select:all">${esc(d.new_device_key)}</div></div>` : ''}
   <table class="dt"><thead><tr><th>Phone</th><th>Last seen</th><th></th></tr></thead><tbody>
@@ -2597,6 +2646,7 @@ function wireAdmPay(d) {
     if (confirm(ok ? 'Approve this payment by hand? Only do this if you SEE the money in your M-Pesa / Airtel app (not just an SMS: SMS can be faked).' : 'Reject this payment request?')) admDo(ok ? 'pay_approve' : 'pay_reject', { id });
   });
   document.querySelectorAll('tr[data-sid] button[data-st]').forEach((b) => b.onclick = () => { if (confirm('Mark this SMS as real? Only do this if your M-Pesa / Airtel app shows exactly this balance. Its balance becomes the starting point for checking the next payments.')) admDo('sms_trust', { id: +b.closest('tr').dataset.sid }); });
+  document.querySelectorAll('tr[data-acc]').forEach((r) => { r.querySelector('[data-free]').onchange = (e) => admDo('account_free', { id: r.dataset.acc, free: e.target.checked }); r.querySelector('[data-newpass]') && (r.querySelector('[data-newpass]').onclick = () => { if (confirm('Make a new password for this person? Their old one stops working.')) admDo('account_password', { id: r.dataset.acc }); }); });
   document.querySelectorAll('tr[data-did] button').forEach((b) => b.onclick = () => { if (confirm('Revoke this phone? It will stop approving payments.')) admDo('device_revoke', { id: b.closest('tr').dataset.did }); });
   document.querySelectorAll('tr[data-rid] button[data-rh]').forEach((b) => b.onclick = () => admDo('report_hide', { id: b.closest('tr').dataset.rid, hidden: b.dataset.rh === '1' }));
   document.querySelectorAll('tr[data-rid] button[data-rd]').forEach((b) => b.onclick = () => { if (confirm('Delete this report and its photo for good?')) admDo('report_delete', { id: b.closest('tr').dataset.rid }); });
@@ -2608,7 +2658,7 @@ async function admDo(action, extra) {
 }
 
 /* ================= bridge for the home page and the water tools (water-ui.js) ================= */
-window.FC = { S, $, esc, map, mapReady, goStep, openPro, openModal, isPro, grabMap, md, SB_URL, SB_KEY, UPTO, CN_TABLE, makeDomain, cellOf, toLL, centroid, getDEM, getVT, getOSM, osmLayers, rasterize, burnGrid, hydro, getUpstreamDEM, upstreamEntries, designStorms, ringArea,
+window.FC = { trT, acctChanged, hint, setMode, nearLL, clearSite, openPrices: () => { afterPay = null; openPro(); }, mayUse, needPlot, saveWork, workList, wireWork, openAccount, setSite, EXAMPLE, passPlan, tzs, S, $, esc, map, mapReady, goStep, openPro, openModal, isPro, grabMap, md, SB_URL, SB_KEY, UPTO, CN_TABLE, makeDomain, cellOf, toLL, centroid, getDEM, getVT, getOSM, osmLayers, rasterize, burnGrid, hydro, getUpstreamDEM, upstreamEntries, designStorms, ringArea,
   top: () => { $('#panel').scrollTop = 0; },
   landSay: (a, b) => { $('#landSay').innerHTML = `<b>${esc(a)}</b> ${esc(b)}`; },
   // run the flood on this plot, then run it again with the rain water store

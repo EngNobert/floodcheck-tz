@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://esm.sh blob:; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https://*.open-meteo.com https://power.larc.nasa.gov https://jiswpvhvxtngcwfzccwp.supabase.co wss://jiswpvhvxtngcwfzccwp.supabase.co https://planetarycomputer.microsoft.com https://*.blob.core.windows.net https://s3.amazonaws.com https://server.arcgisonline.com https://tile.openstreetmap.org https://tiles.openfreemap.org https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.kumi.systems https://maps.mail.ru https://esm.sh https://unpkg.com https://cdn.jsdelivr.net; worker-src 'self' blob:; child-src blob:; media-src blob:; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://esm.sh blob:; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src https://data.source.coop 'self' data: blob: https://*.open-meteo.com https://power.larc.nasa.gov https://jiswpvhvxtngcwfzccwp.supabase.co wss://jiswpvhvxtngcwfzccwp.supabase.co https://planetarycomputer.microsoft.com https://*.blob.core.windows.net https://s3.amazonaws.com https://server.arcgisonline.com https://tile.openstreetmap.org https://tiles.openfreemap.org https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.kumi.systems https://maps.mail.ru https://esm.sh https://unpkg.com https://cdn.jsdelivr.net; worker-src 'self' blob:; child-src blob:; media-src blob:; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B3C7A">
@@ -13,9 +13,9 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <title>FloodCheck TZ: floods, rain harvest, fish ponds and farming</title>
-<meta name="description" content="Check if land in Tanzania floods, how much rain water you can harvest, if rain can fill a fish pond, and when to plant. Free flood check with live simulation.">
+<meta name="description" content="Check if land in Tanzania floods, how much rain water you can harvest, what size of pond you need, and when to plant. Live simulation on your phone.">
 <meta property="og:title" content="FloodCheck TZ — will this land flood?">
-<meta property="og:description" content="Free flood check for land buyers in Tanzania: live 3D flood simulation, risk verdict and building advice.">
+<meta property="og:description" content="Flood check for land buyers in Tanzania: live 3D flood simulation, risk verdict and building advice.">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
@@ -531,7 +531,7 @@ body.panel-hidden #panelEdge{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:0s!important}}
 </style>
-<link rel="stylesheet" href="water.css?v=2">
+<link rel="stylesheet" href="water.css?v=3">
 </head>
 <body>
 <header class="shell">
@@ -540,6 +540,7 @@ body.panel-hidden #panelEdge{display:none}
   <label class="sr" for="lang">Language</label>
   <select id="lang" title="Language"><option value="en">English</option><option value="sw">Kiswahili</option></select>
   <button class="hbtn" id="homeBtn" type="button" data-notr><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 4h10v10H4zm14 0h10v10H18zM4 18h10v10H4zm14 0h10v10H18z"/></svg><span>All tools</span></button>
+  <button class="hbtn" id="acctBtn" type="button" data-notr><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM5 28c0-6 5-9 11-9s11 3 11 9z"/></svg><span></span></button>
   <button class="hbtn" id="howBtn" aria-label="How it works">How it works</button>
 </header>
 
@@ -554,6 +555,7 @@ body.panel-hidden #panelEdge{display:none}
 
   <section class="step on" id="tab-land" data-step="1">
     <div class="say"><div class="av"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C12 9.5 7 14 7 20a9 9 0 0 0 18 0c0-6-5-10.5-9-17z"/></svg></div><div class="bub" id="landSay"><b>Hi, I’m Maji, your flood guide.</b> I’ll tell you if this land floods, and how to build safely. First, show me the land.</div></div>
+    <div id="wStart" class="wbox" data-notr></div>
     <div class="opts">
       <button class="opt" id="pickBtn"><svg viewBox="0 0 32 32"><path d="M16 2a10 10 0 0 0-10 10c0 7.5 10 18 10 18s10-10.5 10-18A10 10 0 0 0 16 2zm0 14a4 4 0 1 1 4-4 4 4 0 0 1-4 4z"/></svg><b>Tap it on the map</b><span>Quickest</span></button>
       <button class="opt" id="drawBtn"><svg viewBox="0 0 32 32"><path d="M6 8l14-4 8 12-10 12L4 22z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="6" cy="8" r="3"/><circle cx="20" cy="4" r="3"/><circle cx="28" cy="16" r="3"/><circle cx="18" cy="28" r="3"/><circle cx="4" cy="22" r="3"/></svg><b>Draw the boundary</b><span>Tap each corner</span></button>
@@ -563,9 +565,9 @@ body.panel-hidden #panelEdge{display:none}
     <input type="file" id="fileIn" accept=".kml,.kmz,.geojson,.json" hidden>
     <button class="link" id="gpsBtn">I’m on the land now: use my GPS</button>
     <div id="siteInfo" class="picked">No land chosen yet.</div>
-    <div class="nav"><button class="btn primary lg" id="next1" disabled>Next <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
+    <div class="nav"><button class="btn primary lg fonly" id="now1" disabled>Check this land now</button><button class="btn ghost" id="next1" disabled><span class="fonly">Choose rain and building</span><span class="wonly" data-notr>➜</span> <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
     <button class="opt wide fonly" id="cmpOpen" type="button"><svg viewBox="0 0 32 32"><path d="M3 6h12v20H3zm14 0h12v20H17z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M5 20c3-2 5-2 8 0M19 18c3-3 5-3 8 0"/></svg><b>See real floods vs the model</b><span>Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts</span></button>
-    <p class="fine fonly">The flood check is free: the simulation, the full report and the AI engineer — <a href="#" id="sampleLink">see a sample</a>.</p>
+    <p class="fine fonly"><span id="priceLine" data-notr></span> <a href="#" id="sampleLink">See a sample report</a></p>
     <p class="fine"><a href="#" id="proLink">FloodCheck Pro for agents, banks and developers</a> · <a href="#" id="verifyLink">Check a report ID</a></p>
   </section>
 
@@ -784,9 +786,10 @@ body.panel-hidden #panelEdge{display:none}
   </div>
 </div>
 
-<script src="lang-sw.js?v=9"></script>
-<script src="water-engine.js?v=2"></script>
-<script src="app.js?v=10"></script>
-<script src="water-ui.js?v=2"></script>
+<script src="lang-sw.js?v=11"></script>
+<script src="water-engine.js?v=3"></script>
+<script src="water-draw.js?v=1"></script>
+<script src="app.js?v=12"></script>
+<script src="water-ui.js?v=4"></script>
 </body>
 </html>

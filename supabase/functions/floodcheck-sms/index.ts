@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
   if (row.result) return json({ ok: true, result: row.result });
 
   const since = new Date(Date.now() - 48 * 3600e3).toISOString();
-  const { data: pend } = await db.from("floodcheck_payments").select("id,ref,plan,amount_tzs,payer_name,payer_phone").eq("status", "pending").gte("created_at", since).order("created_at");
+  const { data: pend } = await db.from("floodcheck_payments").select("id,ref,plan,amount_tzs,payer_name,payer_phone").eq("status", "pending").gte("created_at", since).order("amount_tzs", { ascending: false }).order("created_at"); // the dearest plan this payment covers comes first
   const hit = (pend ?? []).find((x: any) => matches(x, p));
   if (!hit) { await db.from("floodcheck_sms").update({ result: "no matching request yet" + (chk.trusted ? "" : " (not verified: " + chk.why + ")") }).eq("id", ins!.id); return json({ ok: true, result: "No matching request yet (kept for 6 h)", parsed: p }); }
   if (!chk.trusted) { await hold(db, hit, ins!.id, chk.why); return json({ ok: true, result: `Held for your approval: ${hit.ref} – ${hit.payer_name}. ${chk.why}`, parsed: p }); }

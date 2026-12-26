@@ -63,13 +63,14 @@ Deno.serve(async (req) => {
 
   const list = async (extra: Record<string, unknown> = {}) => {
     const since = new Date(Date.now() - 86400e3).toISOString();
-    const [{ data }, { data: log }, { data: pays }, { data: sms }, { data: devs }, { data: reps }] = await Promise.all([
+    const [{ data }, { data: log }, { data: pays }, { data: sms }, { data: devs }, { data: reps }, { data: accs }] = await Promise.all([
       db.from("floodcheck_ai_providers").select(COLS).order("priority"),
       db.from("floodcheck_ai_log").select("ok").gte("created_at", since).limit(5000),
       db.from("floodcheck_payments").select("id,created_at,ref,plan,amount_tzs,payer_name,payer_phone,status,approved_at,approved_by,reports_left,expires_at,hold_reason").order("created_at", { ascending: false }).limit(60),
       db.from("floodcheck_sms").select("id,created_at,sender,amount_tzs,balance_tzs,trusted,payer_name,payer_phone,txn_id,result").order("created_at", { ascending: false }).limit(30),
       db.from("floodcheck_devices").select("id,created_at,label,revoked,last_seen_at").order("created_at", { ascending: false }),
       db.from("floodcheck_reports").select("id,created_at,lat,lon,depth_level,year,note,photo_path,hidden").order("created_at", { ascending: false }).limit(40),
+      db.from("floodcheck_accounts").select("id,created_at,phone,email,name,free,last_seen_at").order("last_seen_at", { ascending: false }).limit(100),
     ]);
     // tidy up: photos older than a day that no report points to (a send that failed half-way)
     try {
@@ -83,7 +84,7 @@ Deno.serve(async (req) => {
     const reports = (reps ?? []).map((r: any) => ({ ...r, photo_url: r.photo_path ? urls[r.photo_path] ?? null : null }));
     const usage = { day_total: log?.length ?? 0, day_ok: log?.filter((l: any) => l.ok).length ?? 0 };
     const { data: stats } = await db.rpc("floodcheck_stats");
-    return json({ me: u.user.email, usage, stats: stats ?? null, providers: (data ?? []).map((p: any) => ({ ...p, api_key: mask(p.api_key) })), payments: pays ?? [], sms: sms ?? [], devices: devs ?? [], reports, ...extra });
+    return json({ me: u.user.email, usage, stats: stats ?? null, providers: (data ?? []).map((p: any) => ({ ...p, api_key: mask(p.api_key) })), payments: pays ?? [], sms: sms ?? [], devices: devs ?? [], accounts: accs ?? [], reports, ...extra });
   };
 
   const clean = (x: any, partial: boolean) => {
@@ -123,6 +124,15 @@ Deno.serve(async (req) => {
     }
     if (act === "sms_trust") { await db.from("floodcheck_sms").update({ trusted: true }).eq("id", Number(b.id)).not("balance_tzs", "is", null); return await list(); }
     if (act === "pay_reject") { await db.from("floodcheck_payments").update({ status: "rejected", approved_by: u.user.email }).eq("id", String(b.id)); return await list(); }
+    // people: free access, and a new password for someone who forgot theirs (they call from their own number)
+    if (act === "account_free") { await db.from("floodcheck_accounts").update({ free: b.free === true }).eq("id", String(b.id)); return await list(); }
+    if (act === "account_password") {
+      const pass = rand(8), salt = rand(24), { data: a } = await db.from("floodcheck_accounts").select("id,phone").eq("id", String(b.id)).maybeSingle(); if (!a?.phone) throw new Error("Only for phone accounts");
+      const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]), d = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 200000 }, k, 256); // same as floodcheck-pay
+      await db.from("floodcheck_accounts").update({ pass_salt: salt, pass_hash: Array.from(new Uint8Array(d)).map((x) => x.toString(16).padStart(2, "0")).join(""), fails: 0, locked_until: null }).eq("id", a.id);
+      await db.from("floodcheck_sessions").delete().eq("account_id", a.id);
+      return await list({ new_password: { phone: a.phone, pass } });
+    }
     // phones that forward SMS
     if (act === "device_pair") {
       const key = `FC-${rand(4)}-${rand(4)}-${rand(4)}-${rand(4)}`;

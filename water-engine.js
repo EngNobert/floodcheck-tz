@@ -1,4 +1,4 @@
-/* FloodCheck TZ water engine: rain harvest, fish pond and farm calculations.
+/* FloodCheck TZ water engine: rain harvest, water pond and farm calculations.
    Pure maths, no page code, so it can be tested on its own (tests/water-engine.test.js).
    Units: mm, m2, m3, days. Rain is a daily record of 30+ years for the exact place. */
 (function (root) {
@@ -152,7 +152,16 @@
   // store size that holds back a given share of the storm (assumes it is kept empty for the rains)
   function poolFor(o, T, share) { const P = o.P24[T]; return share * (o.roof * o.cr * P / 1000 + scs(P, o.cn) * Math.max(0, o.land - o.roof) / 1000 + scs(P, o.cnUp) * (o.uphill || 0) / 1000); }
 
-  /* ---------- 2. fish pond ---------- */
+  /* ---------- 2. water pond, for any mix of uses ---------- */
+  // litres a day: cattle 40 (local breeds 25, dairy 50 and more in the heat), goats and sheep 5, people 50 at home without piped water
+  const DRINK = { cattle: 0.04, goats: 0.005, people: 0.05 };
+  // o: { cattle, goats, people, garden(m2 watered), other(m3/day) } -> m3 needed each day of the record.
+  // The garden is watered once the root zone has lost 30 mm; 70% of the water given reaches the roots.
+  function pondNeed(cl, o) {
+    const day = (o.cattle || 0) * DRINK.cattle + (o.goats || 0) * DRINK.goats + (o.people || 0) * DRINK.people + (o.other || 0), q = new Float32Array(cl.n); let dep = 15;
+    for (let i = 0; i < cl.n; i++) { q[i] = day; if (o.garden > 0) { dep = Math.max(0, dep + cl.et0[i] - cl.rain[i] * 0.8); if (dep > 30) { q[i] += (dep - 30) / 1000 * o.garden / 0.7; dep = 30; } } }
+    return q;
+  }
   // Pond twice as long as wide, sides sloping 2:1. depth = deepest water. Volume and water area at any level.
   function pondShape(area, depth, slope = 2) {
     const W = Math.sqrt(area / 2), L = 2 * W, s = Math.min(slope, W * 0.45 / depth); // small ponds need steeper sides
@@ -161,23 +170,25 @@
     const levelAt = (v) => { let a = 0, b = depth; for (let k = 0; k < 22; k++) { const m = (a + b) / 2; if (volAt(m) < v) a = m; else b = m; } return (a + b) / 2; };
     return { W, L, slope: s, bottom: [w0, l0], volume: volAt(depth), areaAt, volAt, levelAt };
   }
-  // o: { area, depth, soil, lined, catch(m2 of land), cnUp, roof(m2), cr, fish:'tilapia'|'catfish', feed:'low'|'pellets' }
-  function fishPond(cl, o) {
+  // o: { area, depth, soil, lined, catch(m2 of land), cnUp, roof(m2), cr, need: pondNeed(), fish: true|false, feed:'low'|'pellets' }
+  // With fish the other uses stop at the depth fish need; without fish they stop where the mud starts (a tenth of the depth).
+  function waterPond(cl, o) {
+    const fish = o.fish !== false, need = o.need || new Float32Array(cl.n);
     const g = pondShape(o.area, o.depth), seep = o.lined ? SEEP.lined : SEEP_PUDDLED[o.soil], q = o.catch > 0 ? runoffDaily(cl, o.cnUp) : null, n = cl.n;
     const inflow = (i) => (q ? q[i] * o.catch / 1000 : 0) + (o.roof ? Math.max(0, cl.rain[i] - FIRST_FLUSH) * o.cr * o.roof / 1000 : 0) + cl.rain[i] * o.area / 1000;
-    const low = Math.min(1, o.depth * 0.75), vLow = g.volAt(low), vFull = g.volume;
+    const low = fish ? Math.min(1, o.depth * 0.75) : o.depth * 0.1, vLow = g.volAt(low), vFull = g.volume;
     // table of level and area by volume: quick lookups for 12,000 days
     const K = 200, lv = new Float32Array(K + 1), ar = new Float32Array(K + 1); for (let k = 0; k <= K; k++) { lv[k] = g.levelAt(vFull * k / K); ar[k] = g.areaAt(lv[k]); }
     const at = (tab, v) => { const x = clamp(v / vFull, 0, 1) * K, k = Math.min(K - 1, Math.floor(x)); return tab[k] + (tab[k + 1] - tab[k]) * (x - k); };
     const lossAt = (i, v) => (1.05 * cl.et0[i] + seep) / 1000 * at(ar, v);
     const run = (top) => {
-      const level = new Float32Array(n), add = new Float32Array(n), spill = new Float32Array(n); let v = top ? vFull : 0;
-      for (let i = 0; i < n; i++) { v += inflow(i); if (v > vFull) { spill[i] = v - vFull; v = vFull; } v = Math.max(0, v - lossAt(i, v)); if (top && v < vLow) { add[i] = vLow - v; v = vLow; } level[i] = at(lv, v); }
-      return { level, add, spill };
+      const level = new Float32Array(n), add = new Float32Array(n), spill = new Float32Array(n), got = new Float32Array(n); let v = top ? vFull : 0;
+      for (let i = 0; i < n; i++) { v += inflow(i); if (v > vFull) { spill[i] = v - vFull; v = vFull; } v = Math.max(0, v - lossAt(i, v)); got[i] = Math.min(need[i], Math.max(0, v - vLow)); v -= got[i]; add[i] = need[i] - got[i]; if (top && fish && v < vLow) { add[i] += vLow - v; v = vLow; } level[i] = at(lv, v); }
+      return { level, add, spill, got };
     };
     const nat = run(false), kept = run(true);
-    const mAdd = Array.from({ length: 12 }, () => []), mLvl = new Array(12).fill(0), mOk = new Array(12).fill(0), mN = new Array(12).fill(0), yAdd = [];
-    for (const y of cl.years) { const m = new Array(12).fill(0); for (let i = y.a; i < y.b; i++) { const k = cl.mon[i]; m[k] += kept.add[i]; mLvl[k] += nat.level[i]; mN[k]++; if (nat.level[i] >= low - 0.005) mOk[k]++; } m.forEach((v, k) => mAdd[k].push(v)); yAdd.push(m.reduce((a, b) => a + b, 0)); }
+    const mAdd = Array.from({ length: 12 }, () => []), mLvl = new Array(12).fill(0), mOk = new Array(12).fill(0), mN = new Array(12).fill(0), yAdd = [], yUse = [], yNeed = [], yOk = [];
+    for (const y of cl.years) { const m = new Array(12).fill(0); let u = 0, w = 0, g1 = 0; for (let i = y.a; i < y.b; i++) { const k = cl.mon[i]; m[k] += kept.add[i]; mLvl[k] += nat.level[i]; mN[k]++; u += nat.got[i]; w += need[i]; if ((!fish || nat.level[i] >= low - 0.005) && nat.add[i] <= 0.001 * need[i] + 1e-6) { mOk[k]++; g1++; } } yUse.push(u); yNeed.push(w); yOk.push(g1 / (y.b - y.a)); m.forEach((v, k) => mAdd[k].push(v)); yAdd.push(m.reduce((a, b) => a + b, 0)); }
     // when to fill: days from the 1st of each month to 95% full, rain only (middle year)
     const soak = 0.3 * g.bottom[0] * g.bottom[1]; // FAO: 300 mm of water to wet the bottom the first time
     const fill = Array.from({ length: 12 }, (_, m) => { const ds = []; for (const y of cl.years) { let i = y.a; while (cl.mon[i] !== m) i++; let v = -soak, d = 0; const s = i; for (; i < n && d < 365; i++, d++) { v += inflow(i); if (v > 0) v = Math.max(0, v - lossAt(i, v)); if (v >= vFull * 0.95) break; } if (s + 365 <= n || v >= vFull * 0.95) ds.push(v >= vFull * 0.95 ? d + 1 : 999); } return pct(ds, 0.5); });
@@ -188,7 +199,7 @@
     // safe overflow: rational peak flow of the 1-in-25-year storm from the land that drains in, over a 20 cm deep spillway
     const P25 = o.P24?.[25] || 120, tc = clamp(0.02 * Math.pow(Math.sqrt(Math.max(o.catch, 100)) * 1.5, 0.77) * Math.pow(0.03, -0.385) / 60, 0.17, 6);
     const Qp = 0.278 * 0.5 * (P25 * Math.pow(tc / 24, 0.33) / tc) * (o.catch + o.area) / 1e6, spillW = Math.max(0.5, Qp / (1.7 * 0.2 ** 1.5));
-    return { shape: g, volume: vFull, low, level: nat.level, levelKept: kept.level, addDaily: kept.add, spill: nat.spill, monLvl: mLvl.map((v, k) => v / mN[k]), monOk: mOk.map((v, k) => v / mN[k]), ok: mean(mOk.map((v, k) => v / mN[k])), monAdd: mAdd.map(mean), monAddDry: mAdd.map((a) => pct(a, 0.9)), addYear: mean(yAdd), addDry: pct(yAdd, 0.9), fill, bestMonth, lossDay: (1.05 * mean(cl.monEt) * 12 / 365 + seep) / 1000 * o.area, seep, fingerlings: Math.round(o.area * 3), kg: kg.map((k) => k * o.area), cool, bankTop: o.depth + 0.5, spillW, Qp };
+    return { fish, needYear: mean(yNeed), needDay: mean(yNeed) / 365, usedYear: mean(yUse), usedDry: pct(yUse, 0.1), okDry: pct(yOk, 0.1), shape: g, volume: vFull, low, level: nat.level, levelKept: kept.level, addDaily: kept.add, spill: nat.spill, monLvl: mLvl.map((v, k) => v / mN[k]), monOk: mOk.map((v, k) => v / mN[k]), ok: mean(mOk.map((v, k) => v / mN[k])), monAdd: mAdd.map(mean), monAddDry: mAdd.map((a) => pct(a, 0.9)), addYear: mean(yAdd), addDry: pct(yAdd, 0.9), fill, bestMonth, lossDay: (1.05 * mean(cl.monEt) * 12 / 365 + seep) / 1000 * o.area, seep, fingerlings: Math.round(o.area * 3), kg: kg.map((k) => k * o.area), cool, bankTop: o.depth + 0.5, spillW, Qp };
   }
 
   /* ---------- 3. farm ---------- */
@@ -251,7 +262,8 @@
     const t = ' ' + String(text || '').toLowerCase().replace(/[’']/g, '') + ' ', out = { tool: null, set: {} }, has = (re) => re.test(t);
     const crops = { maize: /maize|corn|mahindi/, rice: /\brice|paddy|mpunga|mchele/, beans: /bean|maharag/, sorghum: /sorghum|mtama/, sunflower: /sunflower|alizeti/, groundnut: /groundnut|peanut|karanga/, cotton: /cotton|pamba/, tomato: /tomato|nyanya/, onion: /onion|vitunguu/ };
     for (const [k, re] of Object.entries(crops)) if (has(re)) { out.set.crop = k; break; }
-    if (has(/fish|samaki|tilapia|perege|sato|catfish|kambale/)) out.tool = 'pond';
+    const fish = has(/fish|samaki|tilapia|perege|sato|catfish|kambale/), beast = has(/cattle|\bcows?\b|livestock|goats?\b|sheep|ng ?ombe|mifugo|mbuzi|kondoo/);
+    if (fish || has(/\bponds?\b|bwawa|mabwawa|lambo\b|malambo|\bdams?\b/) || beast && !has(/tank|tangi|tanki|roof|\bpaa\b/)) { out.tool = 'pond'; if (fish) out.set.fish = true; }
     else if (out.set.crop || has(/farm|crop|plant(ing)?\b|irrigat|kilimo|shamba|kulima|kupanda|mazao|umwagilia/) && !has(/harvest(ing)? (the )?(rain|water)|vuna maji|kuvuna maji|uvunaji/)) out.tool = 'farm';
     else if (has(/harvest|tank|tangi|tanki|roof|\bpaa\b|vuna|uvunaji|gutter|gata|simtank/)) out.tool = 'harvest';
     else if (has(/flood|furik|mafuriko|jaa maji|build|jenga|buy|nunua|kiwanja|plot|house|nyumba/)) out.tool = 'flood';
@@ -262,11 +274,12 @@
     if ((m = t.match(/([\d.,]+)\s*(?:x|kwa|by|×)\s*([\d.,]+)\s*(?:m\b|mita|metre|meter)?/))) { const a = num(m[1]) * num(m[2]); if (a >= 4 && a < 1e6) out.set[out.tool === 'pond' ? 'area' : out.tool === 'harvest' ? 'roof' : 'land'] = a; }
     if ((m = t.match(/([\d.,]+)\s*(?:m2|m²|sqm|square met|mita za mraba)/) || t.match(/(?:m2|mita za mraba)\s*([\d.,]+)/))) out.set[out.tool === 'pond' ? 'area' : out.tool === 'harvest' ? 'roof' : 'land'] = num(m[1]);
     if ((m = t.match(/watu\s*([\d.,]+)/) || t.match(/([\d.,]+)\s*(?:people|persons|watu)/))) out.set.people = num(m[1]);
+    if (out.tool === 'pond') for (const [k, re] of [['cattle', 'cattle|cows?|ng ?ombe'], ['goats', 'goats?|sheep|mbuzi|kondoo']]) if ((m = t.match(new RegExp('([\\d.,]+)\\s*(?:' + re + ')')) || t.match(new RegExp('(?:' + re + ')\\s*([\\d.,]+)')))) out.set[k] = num(m[1]);
     if ((m = t.match(/lita\s*([\d.,]+)/) || t.match(/([\d.,]+)\s*(?:l\b|lit|ltr)/))) out.set.tank = num(m[1]) / 1000;
-    for (const k of Object.keys(out.set)) if (k !== 'crop' && !(out.set[k] > 0)) delete out.set[k];
+    for (const k of Object.keys(out.set)) if (k !== 'crop' && k !== 'fish' && !(out.set[k] > 0)) delete out.set[k];
     return out;
   }
 
-  const api = { climate, rainMap, futureMap, hotter, oftener, STORM_PER_C, DONE, scs, runoffDaily, store, harvest, stormSplit, poolFor, pondShape, fishPond, season, farm, farmCalendar, dekDay, understand, pct, mean, clamp, CROPS, ROOF, SEEP, SEEP_PUDDLED };
+  const api = { climate, rainMap, futureMap, hotter, oftener, STORM_PER_C, DONE, scs, runoffDaily, store, harvest, stormSplit, poolFor, pondShape, pondNeed, waterPond, DRINK, season, farm, farmCalendar, dekDay, understand, pct, mean, clamp, CROPS, ROOF, SEEP, SEEP_PUDDLED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FCE = api;
 })(typeof window !== 'undefined' ? window : globalThis);
