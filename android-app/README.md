@@ -1,22 +1,22 @@
-# FloodCheck Pay — phone app that approves payments
+# FloodCheck phone app (for the owner)
 
-The phone that receives the mobile-money payments (0695738861) runs this app.
-When a "money received" SMS arrives, the app sends it to the FloodCheck server.
-The server matches the payer's name, number and amount with a request made on the website and unlocks the report.
+The FloodCheck site in one app. On the phone that receives the money it also approves payments: when a "money received" SMS arrives, it goes to the server, which matches name, number and amount with a request made on the website.
 
-## Install (once)
-1. Copy `FloodCheck-Pay.apk` to the phone (WhatsApp to yourself, USB or Google Drive).
-2. Open it. Android asks to allow installing from this source: allow it.
-3. Open **FloodCheck Pay** and allow **SMS** and **notifications**.
-4. On the website, open `#admin`, sign in, press **Pair a phone** and copy the key (FC-XXXX-…).
-5. Paste the key in the app and press **Save and test connection**. It must say ✔.
+## Set up (once)
+1. Install `FloodCheck.apk`. If the old "FloodCheck Pay" is on the phone, remove it.
+2. Open it, press **Send me the code**, type the 8 numbers from the email. The phone connects by itself.
+3. Press **Allow** for payment SMS and for always on.
 
-## Keep it working
-- Settings → Apps → FloodCheck Pay → Battery → **Unrestricted**, so Android does not stop it.
-- No internet? Messages wait and are sent later ("Send waiting messages again").
-- Only payment SMS from named senders (M-Pesa, Airtel Money, Mixx, HaloPesa…) are sent. SMS from ordinary phone numbers are ignored, which blocks fake "receipts".
-- Lost the phone? Admin page → **Revoke** that device, then pair the new phone.
+Android 13 and newer may block SMS for apps that are not from the Play Store ("Restricted setting"): app settings, ⋮, **Allow restricted settings**, then press Allow again.
 
-## Updating the app
-Keep `floodcheck-pay.jks` and `SIGNING-KEEP-PRIVATE.txt` safe and never put them on GitHub.
-Without them, a new version cannot be installed over the old one.
+## Good to know
+- The code goes only to the email of the FloodCheck admin. A login lasts 30 days; approving payments goes on after that.
+- No internet? Messages wait and are sent when it is back.
+- Only payment SMS from named senders (M-Pesa, Airtel Money, Mixx, HaloPesa…) are sent. SMS from ordinary numbers are ignored, which blocks fake receipts.
+- The first message from each money service must be approved by hand once; after that the balance is checked.
+- Lost the phone? Admin page, "Your phones and logins", **Revoke**. Login and SMS stop together.
+
+## Build
+`./build.sh` (Git Bash, Android SDK 36). The screens are the website, so most changes need no new app.
+Keep `floodcheck-app.jks` and `floodcheck-app.pass` safe and off GitHub. Without them a new version cannot be installed over the old one.
+Server side: `supabase/functions/floodcheck-app` (codes, 30-day login, connecting) and `floodcheck-sms` (payments).

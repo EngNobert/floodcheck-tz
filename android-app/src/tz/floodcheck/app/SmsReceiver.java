@@ -1,4 +1,4 @@
-package tz.floodcheck.pay;
+package tz.floodcheck.app;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

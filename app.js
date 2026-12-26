@@ -1066,6 +1066,7 @@ function setBusy(b) { $('#runBtn').disabled = b; $('#runBtn').firstChild.textCon
 
 async function runAssessment(opts = {}) {
   if (!S.site) return;
+  if (!needAccount(() => runAssessment(opts).catch((e) => { console.error(e); setBusy(false); }))) return;
   if (!opts.free && !isExample(S.site) && !needPlot(S.site, S.plot, S.siteName, () => $('#runBtn').click())) return;
   await mapReady; // map layers must exist before the run draws on them
   $('#stepper [data-step="4"]').disabled = false; goStep(4, true); maji('<b>Working on it.</b> I’m building the ground, the rain and the rivers, then letting the water flow. Watch the map: the flood appears as it happens.');
@@ -1844,6 +1845,7 @@ const llKey = (ll) => ll[1].toFixed(3) + ',' + ll[0].toFixed(3), nearLL = (a, b)
 const keyLL = (k) => { const [y, x] = k.split(',').map(Number); return [x, y]; };
 const mayUse = (ll) => !!ll && (isPro() || (S.pro?.plots || []).some((p) => Date.parse(p.until) > Date.now() && nearLL(keyLL(p.plot), ll)));
 const isExample = (ll) => !!ll && nearLL(EXAMPLE.ll, ll);
+let afterLogin = null; // what to do once the person has an account
 let proPoll = null, afterPay = null; // afterPay = what to open once this land is paid for
 async function payApi(action, extra = {}) {
   const r = await fetch(SB_URL + '/functions/v1/floodcheck-pay', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ action, session: S.session, ...extra }) });
@@ -1864,8 +1866,13 @@ async function loadWork() { if (!S.session) return; try { S.work = (await payApi
 function priceLine() { const el = $('#priceLine'), p = passPlan(); if (el && p) el.innerHTML = isPro() ? '' : LL(`One plot costs <b>${tzs(p.amount_tzs)}</b> for ${p.days} days, with every tool.`, `Kiwanja kimoja ni <b>${tzs(p.amount_tzs)}</b> kwa siku ${p.days}, pamoja na zana zote.`); }
 
 /* --- may this land be checked? if not: use a waiting pass, or pay --- */
+function needAccount(go) { // nobody checks land without an account: it is free, and we know who uses the site
+  if (S.session) return true;
+  afterPay = null; afterLogin = go; clearInterval(proPoll); openModal('proModal'); payForm(null); return false;
+}
 function needPlot(ll, plot, name, go) { // true = go on; false = the payment window opened, and go() runs when it is paid
   if (mayUse(ll)) return true;
+  if (!S.session) return needAccount(() => { if (needPlot(ll, plot, name, go)) go(); });
   afterPay = { ll, plot, name, go }; openPro(); return false;
 }
 async function useHere() { // ties an unused pass to this land
@@ -1961,7 +1968,7 @@ async function shrinkLogo(f) {
 }
 /* --- the account window: prices, sign up, log in, payment, my work --- */
 function openPro() { clearInterval(proPoll); openModal('proModal'); drawPro(); const was = JSON.stringify(S.pro); proRefresh().then(() => { if (JSON.stringify(S.pro) !== was && $('#proModal').classList.contains('open') && !$('#proBody input')) drawPro(); }); } // redraw only on a change, so typing is not lost
-function openAccount() { afterPay = null; if (S.pro) return openPro(); clearInterval(proPoll); openModal('proModal'); if (S.session) { $('#proBody').innerHTML = `<p class="helper">${LL('Loading…', 'Inapakia…')}</p>`; proRefresh().then(drawPro); } else drawLogin(); }
+function openAccount() { afterPay = null; afterLogin = null; if (S.pro) return openPro(); clearInterval(proPoll); openModal('proModal'); if (S.session) { $('#proBody').innerHTML = `<p class="helper">${LL('Loading…', 'Inapakia…')}</p>`; proRefresh().then(drawPro); } else drawLogin(); }
 const errBox = (id, e) => { $(id).innerHTML = `<div class="note err" role="alert">${esc(trT(/fetch|network/i.test(e.message) ? 'No internet. Try again.' : e.message))}</div>`; };
 const FONE = () => (S.pro?.phone ? '0' + S.pro.phone.slice(3) : '');
 const field = (id, label, attrs, help = '') => `<div class="field"><label class="lbl" for="${id}">${label}</label><input class="inp" id="${id}" ${attrs}>${help ? `<div class="helper">${help}</div>` : ''}</div>`;
@@ -1973,6 +1980,7 @@ const wirePlans = () => document.querySelectorAll('#proBody .plan').forEach((b) 
 
 function drawPro() {
   clearInterval(proPoll); $('#proBody').dataset.notr = ''; $('#proT').dataset.notr = '';
+  if (afterLogin && S.pro) { const go = afterLogin; afterLogin = null; closeModal('proModal'); return go(); }
   const a = afterPay, st = S.pro; if (a && mayUse(a.ll)) { closeModal('proModal'); afterPay = null; return a.go(); }
   $('#proT').textContent = st && !a ? LL('My account', 'Akaunti yangu') : LL('Prices', 'Bei');
   if (a && st?.open) { // paid already: choose the land for the pass
@@ -1996,7 +2004,7 @@ function drawLogin() {
     <button class="btn primary" id="acGo">${LL('Log in', 'Ingia')}</button></form><div id="payMsg"></div>
     <p style="margin-top:16px"><button class="link" id="acForgot">${LL('Forgot password?', 'Umesahau nenosiri?')}</button></p><p>${LL('New here?', 'Mgeni hapa?')} <button class="link" id="acNew">${LL('Create an account', 'Fungua akaunti')}</button></p>`;
   $('#acF').onsubmit = async (e) => { e.preventDefault(); $('#acGo').disabled = true; try { signedIn(await payApi('login', { phone: $('#acPhone').value, password: $('#acPass').value })); drawPro(); } catch (x) { errBox('#payMsg', x); $('#acGo').disabled = false; } };
-  $('#acForgot').onclick = drawForgot; $('#acNew').onclick = () => payForm(null);
+  $('#acForgot').onclick = () => { if ($('#acPhone').value.includes('@')) { closeModal('proModal'); openAdmin(); } else drawForgot(); }; $('#acNew').onclick = () => payForm(null);
 }
 function drawForgot() {
   $('#proT').textContent = LL('New password', 'Nenosiri jipya');
@@ -2006,9 +2014,9 @@ function drawForgot() {
   $('#acF').onsubmit = async (e) => { e.preventDefault(); $('#acGo').disabled = true; try { signedIn(await payApi('reset', { phone: $('#acPhone').value, txn: $('#acTxn').value, password: $('#acPass').value })); drawPro(); } catch (x) { errBox('#payMsg', x); $('#acGo').disabled = false; } };
 }
 function payForm(code) { // code null = only open an account
-  const p = S.proPlans.find((x) => x.code === code), me = S.pro; $('#proT').textContent = p ? LL('Pay', 'Lipa') : LL('Create an account', 'Fungua akaunti');
-  $('#proBody').innerHTML = `${p ? `<div class="verdict" style="margin-bottom:16px"><div class="eyebrow">${esc(trT(p.name))}</div><div class="big">${tzs(p.amount_tzs)}</div></div>` : ''}<form id="acF">
-    ${field('payName', LL('Full name on your mobile money account', 'Jina kamili kwenye akaunti yako ya pesa ya simu'), `autocomplete="name" maxlength="80" placeholder="Asha Juma Mwinyi" value="${esc(me?.name || '')}"`)}
+  const p = S.proPlans.find((x) => x.code === code), me = S.pro; $('#proT').textContent = p ? LL('Pay', 'Lipa') : LL('Open your free account', 'Fungua akaunti yako bure'); $('#proBody').dataset.notr = ''; $('#proT').dataset.notr = '';
+  $('#proBody').innerHTML = `${p ? `<div class="verdict" style="margin-bottom:16px"><div class="eyebrow">${esc(trT(p.name))}</div><div class="big">${tzs(p.amount_tzs)}</div></div>` : afterLogin ? `<p class="lead">${LL('Then you can check your land.', 'Kisha unaweza kukagua ardhi yako.')}</p>` : ''}<form id="acF">
+    ${field('payName', p ? LL('Full name on your mobile money account', 'Jina kamili kwenye akaunti yako ya pesa ya simu') : LL('Full name', 'Jina kamili'), `autocomplete="name" maxlength="80" placeholder="Asha Juma Mwinyi" value="${esc(me?.name || '')}"`)}
     ${field('payPhone', p ? LL('Phone number you pay from', 'Namba ya simu utakayolipia') : LL('Phone number', 'Namba ya simu'), `type="tel" inputmode="tel" autocomplete="${me ? 'tel' : 'username'}" maxlength="16" placeholder="07xx xxx xxx" value="${esc(FONE())}"`, p ? LL('We match your payment by this name and number.', 'Tunatambua malipo yako kwa jina na namba hii.') : '')}
     ${me ? '' : field('acPass', LL('Choose a password', 'Chagua nenosiri'), 'type="password" autocomplete="new-password" minlength="6" maxlength="100"', LL('With your number and password you can come back on any phone and find your work.', 'Kwa namba na nenosiri lako unaweza kurudi kwenye simu yoyote na kukuta kazi zako.'))}
     <div class="row"><button type="button" class="btn secondary" id="payBack">${LL('Back', 'Rudi')}</button><button class="btn primary" id="payGo">${LL('Continue', 'Endelea')}</button></div></form><div id="payMsg"></div>
@@ -2039,6 +2047,7 @@ function payWait() {
 function drawAccount() {
   const st = S.pro, plots = st.plots, p = passPlan(); $('#proT').textContent = LL('My account', 'Akaunti yangu');
   $('#proBody').innerHTML = `<p class="lead">${esc(st.name)} <span class="helper">${esc(FONE() || st.email || '')}</span></p>
+    ${st.free && st.email ? `<p><button class="btn primary" id="acAdm">${LL('Payments and people', 'Malipo na watu')}</button></p>` : ''}
     ${st.pro ? `<div class="note ok"><b>${LL('Everything is open', 'Kila kitu kiko wazi')}</b>${st.until ? ` ${LL('until', 'hadi')} ${day(st.until)}` : ''}.</div>` : ''}
     ${st.open ? `<div class="note ok"><b>${LL('Your pass is ready.', 'Pasi yako iko tayari.')}</b> ${LL(`Choose your land before ${day(st.open_until)}.`, `Chagua ardhi yako kabla ya ${day(st.open_until)}.`)} <button class="btn primary sm" id="acLand">${LL('Choose my land', 'Chagua ardhi yangu')}</button></div>` : ''}
     ${plots.map((x) => { const ll = keyLL(x.plot), w = S.work.find((k) => nearLL([k.lon, k.lat], ll)); return `<div class="note ok"><b>${esc(trT(w?.place || x.plot))}</b> ${LL('is open until', 'iko wazi hadi')} ${day(x.until)}. <button class="btn primary sm" data-pl="${esc(x.plot)}">${LL('Open', 'Fungua')}</button></div>`; }).join('')}
@@ -2052,6 +2061,7 @@ function drawAccount() {
     <details style="margin-top:20px"><summary>${LL('Password and account', 'Nenosiri na akaunti')}</summary><form id="pwF" style="margin-top:12px">${field('pwOld', LL('Old password', 'Nenosiri la zamani'), 'type="password" autocomplete="current-password" maxlength="100"')}${field('pwNew', LL('New password', 'Nenosiri jipya'), 'type="password" autocomplete="new-password" minlength="6" maxlength="100"')}
       <div class="row"><button class="btn tertiary sm">${LL('Change password', 'Badili nenosiri')}</button><button type="button" class="btn ghost sm" id="acClose" style="color:var(--red)">${LL('Delete my account', 'Futa akaunti yangu')}</button></div></form><div id="pwMsg"></div></details>
     <p style="margin-top:20px"><button class="btn ghost sm" id="acOut">${LL('Log out', 'Toka')}</button></p>`;
+  $('#acAdm') && ($('#acAdm').onclick = () => { closeModal('proModal'); openAdmin(); });
   wirePlans(); wireWork($('#proBody')); const goal = () => (FCW.goal || 'flood');
   $('#acLand') && ($('#acLand').onclick = () => { closeModal('proModal'); FCW.own(goal()); }); $('#acPend') && ($('#acPend').onclick = payWait);
   document.querySelectorAll('#proBody [data-pl]').forEach((b) => b.onclick = () => { const ll = keyLL(b.dataset.pl), w = S.work.find((k) => nearLL([k.lon, k.lat], ll)); closeModal('proModal'); const at = w ? [w.lon, w.lat] : ll; map.jumpTo({ center: at, zoom: 16 }); setSite(at, w?.setup?.poly || null, w?.place || b.dataset.pl); FCW.home(); });
@@ -2295,7 +2305,7 @@ async function compareEvent(ev) {
     // the model must replay the real rain of that day
     if (!(S.pastReplay && S.result && $('#pastDate').value === ev.date)) {
       $('#storm').value = 'past'; $('#storm').dispatchEvent(new Event('change')); $('#pastDate').value = ev.date;
-      closeModal('cmpModal'); await runAssessment({ free: true }); openModal('cmpModal');
+      closeModal('cmpModal'); if (!needAccount(() => openModal('cmpModal'))) return; await runAssessment({ free: true }); openModal('cmpModal');
     }
     const D = S.model.D;
     say('<b>Fetching the satellite pictures…</b> radar (Sentinel-1) and photo (Sentinel-2) for that date.');
@@ -2439,34 +2449,86 @@ window.addEventListener('hashchange', readHash);
 /* ================= admin (hidden; open with #admin) ================= */
 let sbAdm = null, admTimer = null;
 function admClient() { if (!sbAdm && window.supabase) sbAdm = supabase.createClient(SB_URL, SB_KEY, { auth: { storage: window.sessionStorage, storageKey: 'fc-admin', persistSession: true, autoRefreshToken: true } }); return sbAdm; }
-function admIdle() { clearTimeout(admTimer); admTimer = setTimeout(async () => { await admClient()?.auth.signOut(); if ($('#admModal').classList.contains('open')) admLogin('Signed out after 20 minutes without activity.'); }, 20 * 60 * 1000); }
+function admIdle() { clearTimeout(admTimer); if (OWNER.get()) return; admTimer = setTimeout(async () => { await admClient()?.auth.signOut(); if ($('#admModal').classList.contains('open')) admLogin('Signed out after 20 minutes without activity.'); }, 20 * 60 * 1000); }
+const OWNER = { get: () => localStorage.getItem('fc-owner') || '', set: (k) => k ? localStorage.setItem('fc-owner', k) : localStorage.removeItem('fc-owner'),
+  ended: () => !!OWNER.get() && +(localStorage.getItem('fc-owner-until') || 0) < Date.now() }; // 30 days, also for a page that is never closed
+const APP = window.FCApp || null, phone = () => { try { return JSON.parse(APP.state()); } catch { return {}; } }; // the FloodCheck phone app, when this page runs inside it
+async function ownerApi(action, extra = {}) {
+  const r = await fetch(SB_URL + '/functions/v1/floodcheck-app', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ action, key: OWNER.get(), ...extra }) });
+  const j = await r.json().catch(() => ({ error: 'Bad response' }));
+  if (!r.ok) { const e = new Error(j.error || 'Error ' + r.status); e.status = r.status; throw e; } return j;
+}
+async function ownerIn(j) { // opens the admin page and the FloodCheck account together
+  const { error } = await admClient().auth.setSession({ access_token: j.access_token, refresh_token: j.refresh_token }); if (error) throw error;
+  localStorage.setItem('fc-owner-until', Date.parse(j.until));
+  if (j.session) { S.session = j.session; localStorage.setItem('fc-session', j.session); await proRefresh(); loadWork(); }
+  await pairPhone(); admLoad();
+}
+async function pairPhone() {
+  if (!APP || !OWNER.get() || phone().paired) return;
+  try { APP.pair((await ownerApi('pair')).sms_key); } catch (e) { console.warn('not paired', e.message); }
+}
 async function openAdmin() {
   openModal('admModal'); const c = admClient(); if (!c) return;
-  const { data } = await c.auth.getSession();
-  if (data.session) admLoad(); else admLogin();
+  let { data } = await c.auth.getSession(); if (data.session && OWNER.ended()) { await c.auth.signOut({ scope: 'local' }); data = {}; }
+  if (data.session) { await pairPhone(); return admLoad(); }
+  if (!OWNER.get()) return admCode();
+  $('#admBody').innerHTML = '<p class="helper">Opening…</p>';
+  try { await ownerIn(await ownerApi('open')); }
+  catch (e) { if (e.status === 401) admCode('Your 30 days have ended. Get a new code.'); else { $('#admBody').innerHTML = `<div class="note err">${esc(/fetch|network/i.test(e.message) ? 'No internet.' : e.message)}</div><button class="btn primary" id="admTry">Try again</button>`; $('#admTry').onclick = openAdmin; } }
 }
+function admCode(msg) {
+  $('#admOut').hidden = true;
+  $('#admBody').innerHTML = `<div style="max-width:360px">${msg ? `<div class="note warn">${esc(msg)}</div>` : ''}
+    <p class="lead">Log in with a code from your email.</p>
+    <button class="btn primary" id="cSend">Send me the code</button>
+    <form id="cForm" hidden style="margin-top:16px">${field('cCode', 'Code from the email', 'inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678" style="font-size:24px;letter-spacing:3px"')}<button class="btn primary" id="cGo">Log in</button></form>
+    <div id="cMsg" aria-live="polite"></div><p class="helper" style="margin-top:20px">You stay logged in for 30 days. <button class="link" type="button" id="cPass">Use a password</button></p></div>`;
+  const say = (kind, t) => { $('#cMsg').innerHTML = `<div class="note ${kind}">${esc(t)}</div>`; };
+  $('#cPass').onclick = () => admLogin();
+  $('#cSend').onclick = async (e) => {
+    const b = e.target; b.disabled = true; b.textContent = 'Sending…';
+    try { const j = await ownerApi('code'); say('ok', `Code sent to ${j.sent_to}. Check Spam too.`); }
+    catch (x) { say(x.status === 429 ? 'warn' : 'err', x.message); }
+    if (!$('#cForm')) return; $('#cForm').hidden = false; $('#cCode').focus(); b.className = 'btn ghost'; b.textContent = 'Send again'; setTimeout(() => { b.disabled = false; }, 60000);
+  };
+  const go = async () => {
+    if ($('#cGo').disabled) return; $('#cGo').disabled = true;
+    try { const j = await ownerApi('check', { code: $('#cCode').value, old: OWNER.get(), label: APP ? phone().model || 'Phone' : /Mobi/i.test(navigator.userAgent) ? 'Phone browser' : 'Computer browser' }); OWNER.set(j.key); await ownerIn(j); }
+    catch (x) { if ($('#cGo')) { say('err', x.message); $('#cGo').disabled = false; } }
+  };
+  $('#cForm').onsubmit = (e) => { e.preventDefault(); go(); };
+  $('#cCode').oninput = () => { if ($('#cCode').value.replace(/\D/g, '').length === 8) go(); };
+}
+function phoneCard() { // only inside the phone app: is this phone ready to approve payments?
+  if (!APP) return ''; const p = phone(), step = (ok, yes, no, act, btn) => `<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px"><span>${ok ? '✔ ' + yes : no}</span>${ok ? '' : `<button class="btn primary sm" data-app="${act}">${btn}</button>`}</div>`;
+  const ready = p.paired && p.sms && p.battery;
+  return `<div class="note ${ready ? 'ok' : 'warn'}" id="phoneCard"><b>${ready ? 'This phone approves payments by itself.' : 'Finish these steps on this phone'}</b>
+    ${ready ? '' : step(p.paired, 'Connected', 'Not connected', 'pair', 'Connect') + step(p.sms, 'Reads payment SMS', 'Allow payment SMS', 'sms', 'Allow') + step(p.battery, 'Always on', 'Keep it always on', 'battery', 'Allow')}
+    ${p.sms ? '' : '<div class="helper" style="margin-top:8px">Nothing happens, or “Restricted setting”? <button class="link" data-app="settings">Open settings</button>, press ⋮ at the top, then “Allow restricted settings”. Come back and press Allow.</div>'}
+    ${p.waiting ? `<div class="helper" style="margin-top:8px">${+p.waiting} SMS waiting for internet.</div>` : ''}</div>`;
+}
+function wirePhone() {
+  document.querySelectorAll('#admBody [data-app]').forEach((b) => b.onclick = async () => { const a = b.dataset.app; if (a === 'pair') { if (!OWNER.get()) return admCode('Log in with the email code to connect this phone.'); await pairPhone(); window.fcPhone(); } else APP.ask(a); });
+}
+window.fcPhone = () => { const c = $('#phoneCard'); if (c) { c.outerHTML = phoneCard(); wirePhone(); } }; // the app calls this when the person comes back to it
 function admLogin(msg) {
   $('#admOut').hidden = true;
   $('#admBody').innerHTML = `${msg ? `<div class="note warn">${esc(msg)}</div>` : ''}
   <form id="admForm" autocomplete="on" style="max-width:360px">
     <div class="field"><label class="lbl" for="aEmail">Email</label><input class="inp" id="aEmail" type="email" autocomplete="username" required></div>
     <div class="field"><label class="lbl" for="aPass">Password</label><input class="inp" id="aPass" type="password" autocomplete="current-password" minlength="10" required></div>
-    <div class="row"><button class="btn ghost" type="button" id="aSignup">Create admin account</button><button class="btn primary" type="submit">Sign in</button></div>
+    <div class="row"><button class="btn ghost" type="button" id="aCode">Use an email code</button><button class="btn primary" type="submit">Sign in</button></div>
     <button class="link" type="button" id="aForgot" style="margin-top:12px">Forgot password</button>
     <div id="aMsg"></div>
   </form>`;
+  $('#aCode').onclick = () => admCode();
   $('#aForgot').onclick = () => admForgot($('#aEmail').value.trim());
   $('#admForm').onsubmit = async (e) => {
     e.preventDefault();
     const { error } = await admClient().auth.signInWithPassword({ email: $('#aEmail').value.trim(), password: $('#aPass').value });
     if (error) { $('#aMsg').innerHTML = `<div class="note err">${esc(error.message)}</div>`; return; }
     admLoad();
-  };
-  $('#aSignup').onclick = async () => {
-    const email = $('#aEmail').value.trim(), pw = $('#aPass').value;
-    if (!email || pw.length < 10) { $('#aMsg').innerHTML = '<div class="note warn">Enter your email and a password of at least 10 characters first.</div>'; return; }
-    const { error } = await admClient().auth.signUp({ email, password: pw, options: { emailRedirectTo: location.origin + location.pathname + '#admin' } });
-    $('#aMsg').innerHTML = error ? `<div class="note err">${esc(error.message)}</div>` : '<div class="note ok">Account created. Confirm the email we sent, then sign in. The site owner must then approve this account as admin.</div>';
   };
 }
 // Reset by email. The email link may open another site (the login server is shared), so the link is pasted here instead.
@@ -2510,7 +2572,7 @@ function admForgot(email) {
 }
 async function admCall(action, extra = {}) {
   const { data } = await admClient().auth.getSession();
-  if (!data.session) throw new Error('Signed out');
+  if (!data.session || OWNER.ended()) throw new Error('Signed out');
   admIdle();
   const r = await fetch(SB_URL + '/functions/v1/floodcheck-admin', { method: 'POST', headers: { Authorization: 'Bearer ' + data.session.access_token, apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
   const j = await r.json().catch(() => ({ error: 'Bad response' }));
@@ -2519,12 +2581,12 @@ async function admCall(action, extra = {}) {
 }
 async function admLoad() {
   $('#admOut').hidden = false;
-  $('#admOut').onclick = async () => { await admClient().auth.signOut(); admLogin('Signed out.'); };
+  $('#admOut').onclick = async () => { ownerApi('logout').catch(() => {}); if (!APP) OWNER.set(''); await admClient().auth.signOut({ scope: 'local' }); await payApi('logout').catch(() => {}); signedOut(); admCode('Logged out.'); };
   $('#admBody').innerHTML = '<p class="helper">Loading…</p>';
-  try { admRender(await admCall('list')); }
+  try { admRender(await admCall('list')); admLoad.again = false; }
   catch (e) {
     if (e.status === 403 && e.user_id) $('#admBody').innerHTML = `<div class="note warn"><b>This account is not an admin yet.</b> Ask the site owner to approve user id <span class="mono">${esc(e.user_id)}</span>.</div>`;
-    else if (e.status === 401 || e.message === 'Signed out') admLogin('Please sign in again.');
+    else if (e.status === 401 || e.message === 'Signed out') { if (OWNER.get() && !admLoad.again) { admLoad.again = true; await admClient().auth.signOut({ scope: 'local' }); return openAdmin(); } admCode('Please log in again.'); }
     else $('#admBody').innerHTML = `<div class="note err">${esc(e.message)}</div>`;
   }
 }
@@ -2542,11 +2604,12 @@ function admRender(d) {
   }).join('');
   $('#admBody').innerHTML = `
   <div class="row" style="justify-content:space-between;align-items:center"><div>Signed in as <b>${esc(d.me)}</b></div><div class="helper">AI questions in the last 24 h: ${d.usage.day_total} (${d.usage.day_ok} answered)</div></div>
+  <div id="admMsg"></div>${phoneCard()}
+  ${admPayHTML(d)}
   ${admStatsHTML(d.stats)}
-  <h3 class="h3" style="font-size:16px;margin:32px 0 8px">AI keys</h3>
+  <details style="margin-top:32px"><summary>AI keys</summary>
   <div class="note">Keys are stored on the server only. This page never receives a full key back — only the first and last characters. The tool tries the providers in priority order (lowest first) and skips a failing one for 5 minutes.</div>
   <table class="dt"><thead><tr><th>Provider</th><th>Key</th><th class="n">Priority</th><th>Status</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="helper">No AI keys yet. Add one below.</td></tr>'}</tbody></table>
-  <div id="admMsg"></div>
   <h3 class="h3" style="font-size:16px;margin:24px 0 8px">Add an AI key</h3>
   <form id="addForm" autocomplete="off">
     <div class="grid2">
@@ -2559,10 +2622,9 @@ function admRender(d) {
     </div>
     <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Save key</button></div>
   </form>
-  ${admPayHTML(d)}
   <h3 class="h3" style="font-size:16px;margin:24px 0 8px">Test the full AI advisor</h3>
-  <div class="row"><button class="btn tertiary sm" id="e2e">Ask a test question as a visitor would</button></div><div id="e2eOut" class="ai-box" style="display:none"></div>`;
-  wireAdmPay(d);
+  <div class="row"><button class="btn tertiary sm" id="e2e">Ask a test question as a visitor would</button></div><div id="e2eOut" class="ai-box" style="display:none"></div></details>`;
+  wireAdmPay(d); wirePhone();
   $('#pProv').onchange = () => { const [u, m] = PROV_DEF[$('#pProv').value]; $('#pUrl').value = u; $('#pModel').value = m; $('#pLabel').value = $('#pProv').selectedOptions[0].text.split(' ')[0] + ' main'; };
   $('#addForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -2571,7 +2633,7 @@ function admRender(d) {
   };
   $('#admBody').querySelectorAll('tr[data-id] button').forEach((b) => b.onclick = async () => {
     const id = b.closest('tr').dataset.id, p = d.providers.find((x) => x.id === id), a = b.dataset.a;
-    if (a === 'test') { b.textContent = 'Testing…'; try { const t = await admCall('test', { id }); $('#admMsg').innerHTML = t.ok ? `<div class="note ok">Working — answered in ${t.ms} ms (${esc(t.model)}): “${esc(t.reply)}”</div>` : `<div class="note err">Failed after ${t.ms} ms: ${esc(t.error)}</div>`; admRender(await admCall('list')); } catch (e) { $('#admMsg').innerHTML = `<div class="note err">${esc(e.message)}</div>`; } return; }
+    if (a === 'test') { b.textContent = 'Testing…'; try { const t = await admCall('test', { id }), l = await admCall('list'); admRender(l); $('#admMsg').innerHTML = t.ok ? `<div class="note ok">Working — answered in ${t.ms} ms (${esc(t.model)}): “${esc(t.reply)}”</div>` : `<div class="note err">Failed after ${t.ms} ms: ${esc(t.error)}</div>`; } catch (e) { $('#admMsg').innerHTML = `<div class="note err">${esc(e.message)}</div>`; } return; }
     if (a === 'rotate') { const k = prompt(`New API key for “${p.label}” (the old one is replaced):`); if (k) await admDo('update', { id, provider: { api_key: k.trim() } }); return; }
     if (a === 'edit') { const m = prompt('Model', p.model); if (m === null) return; const pr = prompt('Priority (lower runs first)', p.priority); if (pr === null) return; await admDo('update', { id, provider: { model: m, priority: pr } }); return; }
     if (a === 'toggle') return admDo('update', { id, provider: { enabled: !p.enabled } });
@@ -2625,12 +2687,11 @@ function admPayHTML(d) {
   ${d.new_password ? `<div class="note ok">New password for ${esc(d.new_password.phone)}: <code style="user-select:all">${esc(d.new_password.pass)}</code>. Give it only to the person calling from that number. They can change it in their account.</div>` : ''}
   <table class="dt"><thead><tr><th>Name</th><th>Phone</th><th>Last seen</th><th></th></tr></thead><tbody>${(d.accounts || []).map((a) => `<tr data-acc="${esc(a.id)}"><td>${esc(a.name)}</td><td>${esc(a.phone || a.email || '')}</td><td>${new Date(a.last_seen_at).toLocaleDateString('en-GB')}</td>
     <td style="white-space:nowrap"><label><input type="checkbox" data-free ${a.free ? 'checked' : ''}> Free access</label> ${a.phone ? '<button class="btn ghost sm" data-newpass>New password</button>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="helper">Nobody yet.</td></tr>'}</tbody></table>
-  <h3 class="h3" style="font-size:16px;margin:32px 0 8px">Phones that approve payments</h3>
-  ${d.new_device_key ? `<div class="note ok">Pairing key — type it into the FloodCheck Pay app now. It is shown only once:<div class="mono" style="font-size:20px;margin-top:8px;user-select:all">${esc(d.new_device_key)}</div></div>` : ''}
+  <h3 class="h3" style="font-size:16px;margin:32px 0 8px">Your phones and logins</h3>
+  <p class="helper">Open the FloodCheck app on the phone that gets the money and log in with your email code. It connects by itself. Lost a phone? Press Revoke.</p>
   <table class="dt"><thead><tr><th>Phone</th><th>Last seen</th><th></th></tr></thead><tbody>
-  ${d.devices.map((v) => `<tr data-did="${esc(v.id)}"><td>${esc(v.label)} ${v.revoked ? '<span class="tag">Revoked</span>' : ''}</td><td>${v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : 'never'}</td><td>${v.revoked ? '' : '<button class="btn ghost sm" data-dr style="color:#da1e28">Revoke</button>'}</td></tr>`).join('') || '<tr><td colspan="3" class="helper">No phone paired yet.</td></tr>'}
+  ${d.devices.map((v) => `<tr data-did="${esc(v.id)}"><td>${esc(v.label)} ${v.revoked ? '<span class="tag">Revoked</span>' : ''}</td><td>${v.last_seen_at ? new Date(v.last_seen_at).toLocaleString() : 'never'}</td><td>${v.revoked ? '' : '<button class="btn ghost sm" data-dr style="color:#da1e28">Revoke</button>'}</td></tr>`).join('') || '<tr><td colspan="3" class="helper">No phone connected yet.</td></tr>'}
   </tbody></table>
-  <div class="row" style="margin-top:8px"><button class="btn tertiary sm" id="pairBtn">Pair a phone</button></div>
   <h3 class="h3" style="font-size:16px;margin:32px 0 8px">Flood reports from the public</h3>
   <p class="helper">Photos are private: only you see them here (links work for 1 hour). Hide anything wrong or rude; it leaves the public map at once.</p>
   <table class="dt"><thead><tr><th>When / where</th><th>Water</th><th>Photo</th><th></th></tr></thead><tbody>
@@ -2647,10 +2708,9 @@ function wireAdmPay(d) {
   });
   document.querySelectorAll('tr[data-sid] button[data-st]').forEach((b) => b.onclick = () => { if (confirm('Mark this SMS as real? Only do this if your M-Pesa / Airtel app shows exactly this balance. Its balance becomes the starting point for checking the next payments.')) admDo('sms_trust', { id: +b.closest('tr').dataset.sid }); });
   document.querySelectorAll('tr[data-acc]').forEach((r) => { r.querySelector('[data-free]').onchange = (e) => admDo('account_free', { id: r.dataset.acc, free: e.target.checked }); r.querySelector('[data-newpass]') && (r.querySelector('[data-newpass]').onclick = () => { if (confirm('Make a new password for this person? Their old one stops working.')) admDo('account_password', { id: r.dataset.acc }); }); });
-  document.querySelectorAll('tr[data-did] button').forEach((b) => b.onclick = () => { if (confirm('Revoke this phone? It will stop approving payments.')) admDo('device_revoke', { id: b.closest('tr').dataset.did }); });
+  document.querySelectorAll('tr[data-did] button').forEach((b) => b.onclick = () => { if (confirm('Revoke this one? It is logged out, and a phone stops approving payments.')) admDo('device_revoke', { id: b.closest('tr').dataset.did }); });
   document.querySelectorAll('tr[data-rid] button[data-rh]').forEach((b) => b.onclick = () => admDo('report_hide', { id: b.closest('tr').dataset.rid, hidden: b.dataset.rh === '1' }));
   document.querySelectorAll('tr[data-rid] button[data-rd]').forEach((b) => b.onclick = () => { if (confirm('Delete this report and its photo for good?')) admDo('report_delete', { id: b.closest('tr').dataset.rid }); });
-  $('#pairBtn').onclick = () => { const l = prompt('Name for this phone', 'My Android'); if (l) admDo('device_pair', { label: l }); };
 }
 async function admDo(action, extra) {
   try { admRender(await admCall(action, extra)); $('#admMsg').innerHTML = '<div class="note ok">Saved.</div>'; }

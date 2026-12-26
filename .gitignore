@@ -7,3 +7,5 @@ main_check.js
 *.idsig
 FloodCheck-Pay.apk
 video/
+android-app/*.pass
+FloodCheck.apk

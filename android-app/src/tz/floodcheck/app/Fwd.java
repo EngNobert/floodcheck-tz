@@ -1,4 +1,4 @@
-package tz.floodcheck.pay;
+package tz.floodcheck.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -38,7 +38,7 @@ final class Fwd {
 
     static String post(Context c, JSONObject payload) throws Exception {
         String key = prefs(c).getString("key", "");
-        if (key.isEmpty()) throw new Exception("Not paired: enter the pairing key");
+        if (key.isEmpty()) throw new Exception("Not connected yet");
         HttpURLConnection h = (HttpURLConnection) new URL(ENDPOINT).openConnection();
         h.setConnectTimeout(15000); h.setReadTimeout(20000);
         h.setRequestMethod("POST"); h.setDoOutput(true);
@@ -51,6 +51,7 @@ final class Fwd {
         ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
         while (in != null && (n = in.read(buf)) > 0) b.write(buf, 0, n);
         JSONObject j = new JSONObject(b.size() > 0 ? b.toString("UTF-8") : "{}");
+        if (code == 401 || code == 403) prefs(c).edit().remove("key").apply(); // revoked on the admin page: log in again to connect
         if (code >= 400) throw new Exception(j.optString("error", "HTTP " + code));
         return j.optString("result", "ok");
     }
@@ -66,7 +67,7 @@ final class Fwd {
             flush(c);
             return r;
         } catch (Exception e) {
-            queue(c, p);
+            queue(c, p); Retry.plan(c);
             log(c, "⏳ " + from + ": saved, will retry (" + e.getMessage() + ")");
             return "Saved for retry: " + e.getMessage();
         }
@@ -120,7 +121,7 @@ final class Fwd {
          .setStyle(new Notification.BigTextStyle().bigText(text));
         if (openAdmin) {
             int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-            b.setContentIntent(PendingIntent.getActivity(c, 7, new Intent(c, AdminActivity.class), fl));
+            b.setContentIntent(PendingIntent.getActivity(c, 7, new Intent(c, MainActivity.class), fl));
         }
         try { nm.notify((int) (System.currentTimeMillis() % 100000), b.build()); } catch (SecurityException ignored) {}
     }

@@ -5,7 +5,7 @@
 
 ### 👉 [Open FloodCheck](https://engnobert.github.io/floodcheck-tz/)
 
-Works in the browser on a phone or computer, in English and Kiswahili. Examples are open to everyone; your own land needs a plan (one plot: TSh 5,000 for 7 days).
+Works in the browser on a phone or computer, in English and Kiswahili. Flood checks need a free account; your own land needs a plan (one plot: TSh 5,000 for 7 days).
 
 ![FloodCheck: pick a plot, run the storm, see the flood depth](docs/screenshots.jpg)
 
@@ -61,6 +61,6 @@ The first screen lets people pick a tool. Each has an example that anyone can op
 - Roofs: building outlines from Google Open Buildings v3 (CC BY 4.0), Microsoft and OpenStreetMap (ODbL), joined by VIDA and read from `data.source.coop` as one map tile. If a house is missing, the person draws the roof.
 - Pond place: a grid of positions and directions is scored by height, slope, distance to houses, roads, streams and the boundary. The rules are in `KEEP`. Height data has about 30 m detail, so a small flat plot gets a note to check the ground after rain.
 - Accounts (`floodcheck_accounts`, `floodcheck_sessions`, `floodcheck_work`): only the server functions can read them. Passwords are PBKDF2 hashes, sessions are stored as hashes. `floodcheck-pay` does sign up, log in, reset (with the transaction ID of a payment), payment requests, `unlock` and saved work. `_shared/access.ts` decides what an account may open and is used by `floodcheck-pay` and `floodcheck-ai`.
-- Makers: a row in `floodcheck_accounts` with `user_id` and `free` logs in with the admin email and password. The admin page can give free access or a new password.
+- Makers: a row in `floodcheck_accounts` with `user_id` and `free` logs in on `#admin` with a code sent to the admin email (`floodcheck-app`), valid 30 days. The admin page can give free access or a new password.
 - The flood simulation runs in the browser, so its lock is only on the screen. The AI, report IDs and saved work are checked on the server.
 - One-plot pass (`plot7`): `unlock` ties it to a plot; land within 250 m counts as the same plot. Prices live in the table `floodcheck_plans`.

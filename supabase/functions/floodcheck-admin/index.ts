@@ -147,7 +147,11 @@ Deno.serve(async (req) => {
       if (r?.photo_path) await db.storage.from("floodcheck-photos").remove([r.photo_path]);
       await db.from("floodcheck_reports").delete().eq("id", String(b.id)); return await list();
     }
-    if (act === "device_revoke") { await db.from("floodcheck_devices").update({ revoked: true }).eq("id", String(b.id)); return await list(); }
+    if (act === "device_revoke") { // also closes an admin page that is still open on a lost phone; the owner's other logins open again by themselves
+      await db.from("floodcheck_devices").update({ revoked: true }).eq("id", String(b.id));
+      const { error: oe } = await db.auth.admin.signOut(token, "others"); if (oe) console.error("signOut", String(oe.message).slice(0, 200));
+      return await list();
+    }
     return json({ error: "Unknown action" }, 400);
   } catch (e) { return json({ error: String((e as any)?.message ?? e) }, 400); }
 });
