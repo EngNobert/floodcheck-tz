@@ -1911,15 +1911,16 @@ function showWork(id) {
   $('#proBody').innerHTML = `<div class="eyebrow">${esc(TOOLN(w.tool))} · ${day(w.updated_at)}</div><h3 class="h3">${esc(trT(w.place || w.plot))}</h3>
     <div class="note"><b>${esc(s.title)}</b> ${esc(s.text)}</div>
     <table class="dt"><tbody>${(s.rows || []).map((r) => `<tr><td>${esc(r[0])}</td><td class="n"><b>${esc(r[1])}</b></td></tr>`).join('')}</tbody></table>
-    <div class="row" style="margin-top:16px"><button class="btn primary" id="wkOpen">${ok ? LL('Open and change it', 'Fungua na ubadilishe') : LL(`Open this plot again: ${tzs(passPlan()?.amount_tzs || 0)}`, `Fungua kiwanja hiki tena: ${tzs(passPlan()?.amount_tzs || 0)}`)}</button><button class="btn ghost" id="wkBack">${LL('Back', 'Rudi')}</button><button class="btn ghost" id="wkDel" style="color:var(--red)">${LL('Delete', 'Futa')}</button></div>`;
+    <div class="row" style="margin-top:16px"><button class="btn primary" id="wkOpen">${ok ? LL('Open and change it', 'Fungua na ubadilishe') : LL(`Open this plot again: ${tzs(passPlan()?.amount_tzs || 0)}`, `Fungua kiwanja hiki tena: ${tzs(passPlan()?.amount_tzs || 0)}`)}</button>${ok && w.tool === 'harvest' ? `<button class="btn tertiary" id="wkFix">${LL('Change the house size', 'Badili ukubwa wa nyumba')}</button>` : ''}<button class="btn ghost" id="wkBack">${LL('Back', 'Rudi')}</button><button class="btn ghost" id="wkDel" style="color:var(--red)">${LL('Delete', 'Futa')}</button></div>`;
   $('#wkBack').onclick = drawPro;
   $('#wkDel').onclick = async (e) => { if (e.target.dataset.sure) { S.work = S.work.filter((x) => x !== w); drawPro(); window.FCW?.onPro(); await payApi('work_delete', { id }).catch(() => {}); } else { e.target.dataset.sure = 1; e.target.textContent = LL('Delete for good?', 'Futa kabisa?'); } };
+  if ($('#wkFix')) $('#wkFix').onclick = () => { closeModal('proModal'); openWork(w); FCW.thenFix = true; };
   $('#wkOpen').onclick = () => { const go = () => openWork(w); if (needPlot(ll, null, w.place, go)) { closeModal('proModal'); go(); } };
 }
 function openWork(w) {
   const ll = [w.lon, w.lat], poly = w.setup?.poly?.type === 'Polygon' ? w.setup.poly : null; map.jumpTo({ center: ll, zoom: 16 }); setSite(ll, poly, w.place);
   if (w.tool === 'flood') { for (const k of ['storm', 'btype']) if (w.setup?.[k] && [...$('#' + k).options].some((o) => o.value === w.setup[k])) { $('#' + k).value = w.setup[k]; $('#' + k).dispatchEvent(new Event('change')); } FCW.own('flood'); goStep(4, true); $('#runBtn').click(); }
-  else { FCW.load = w.setup?.plan || null; FCW.loadRoofs = w.setup?.roofs?.length ? w.setup.roofs : null; FCW.loadSpot = w.setup?.spot || null; FCW.place = null; FCW.own(w.tool); }
+  else { FCW.thenFix = false; FCW.load = w.setup?.plan || null; FCW.loadRoofs = w.setup?.roofs?.length ? w.setup.roofs : null; FCW.loadSpot = w.setup?.spot || null; FCW.place = null; FCW.own(w.tool); }
 }
 
 /* --- on the result page --- */
