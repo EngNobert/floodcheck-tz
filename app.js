@@ -2430,7 +2430,7 @@ document.querySelectorAll('#tabbar button').forEach((b) => b.onclick = () => {
 (function panelControls() {
   const P = $('#panel'), mob = () => innerWidth <= 900, app = document.querySelector('.app');
   const snaps = () => { const H = app.clientHeight; return [64, Math.round(H * 0.5), H]; };
-  const setSheet = (px, save = true) => { const H = app.clientHeight; px = Math.max(64, Math.min(H, px)); document.body.classList.toggle('sheet-peek', px < 90); P.style.setProperty('--sheet', px + 'px'); document.documentElement.style.setProperty('--sheetPx', px + 'px'); if (save) localStorage.setItem('fcSheet', String(Math.round(px / H * 100))); setTimeout(() => map.resize(), 250); };
+  const setSheet = (px, save = true) => { const H = app.clientHeight; px = Math.max(64, Math.min(H, px)); document.body.classList.toggle('sheet-peek', px < 90); document.body.classList.toggle('sheet-full', px >= H - 1); P.style.setProperty('--sheet', px + 'px'); document.documentElement.style.setProperty('--sheetPx', px + 'px'); if (save) localStorage.setItem('fcSheet', String(Math.round(px / H * 100))); setTimeout(() => map.resize(), 250); };
   window.sheetTo = (which) => { if (!mob()) return; const s = snaps(); setSheet(which === 'peek' ? s[0] : which === 'full' ? s[2] : s[1]); };
   // phones: the sheet is only as tall as what is asked now, so the map stays free
   window.sheetFit = () => { if (!mob() || (S.step || 1) !== 1 && !(S.step === 4 && $('#results').hidden)) return; P.classList.add('dragging'); P.style.setProperty('--sheet', 'auto'); const h = P.offsetHeight; if (h) setSheet(Math.min(h, app.clientHeight * 0.6), false); requestAnimationFrame(() => P.classList.remove('dragging')); };

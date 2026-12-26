@@ -63,7 +63,7 @@
   function own(goal, set) { W.ex = false; if (S.site && F.nearLL(S.site, F.EXAMPLE.ll)) F.clearSite(); start(goal, set); }
   W.own = own; W.example = example;
   function start(goal, set = {}) {
-    W.goal = goal; W.ask = set; W.hist = []; document.body.dataset.goal = goal; showHome(false); W.res = null; W.chat = '';
+    W.goal = goal; W.edit = undefined; W.ask = set; W.hist = []; document.body.dataset.goal = goal; showHome(false); W.res = null; W.chat = '';
     document.body.classList.remove('roofs'); $('#wStart').innerHTML = ''; smartLayer(); if (goal === 'flood') { F.setMode(null); catchLayer(null); F.goStep(1); if (innerWidth <= 900 && !S.site) F.setMode('pick'); return; }
     if (demo()) return open(DEMO.ll, null, DEMO.name);
     if (W.place?.demo) { W.place = null; }
@@ -359,6 +359,7 @@
       <div class="chips noprint" style="margin-top:10px">${[['now', L('Show today', 'Onyesha sasa')], ['2050', L('Show about 2050', 'Onyesha 2050')]].map(([v, t]) => `<button type="button" class="chip${(v === '2050') === P50() ? ' on' : ''}" aria-pressed="${(v === '2050') === P50()}" data-w="${v}"><b>${t}</b></button>`).join('')}</div>
       <p class="helper">${L(`Range from 5 climate models: about ${warm.toFixed(1)} °C hotter than now if the world keeps high emissions. Nobody can say which one will be right.`, `Kiwango kutoka mifano 5 ya hali ya hewa: joto zaidi kwa takriban ${warm.toFixed(1)} °C kama uchafuzi wa dunia utaendelea kuwa mkubwa. Hakuna anayejua upi utakuwa sahihi.`)}</p>`;
     box.hidden = false; box.querySelectorAll('[data-w]').forEach((el) => el.onclick = () => { if ((el.dataset.w === '2050') === P50()) return; W.when = el.dataset.w; const p = W.place; p.cl = P50() ? mid(p.now) : p.now; calc(); $('#wSay').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+    fold();
   }
   const N1 = (k, v) => (W.plan.uses[k] ? v : 0), needs = () => { const P = W.plan; return { cattle: N1('cattle', P.cattle), goats: N1('cattle', P.goats), garden: N1('garden', P.garden), people: N1('people', P.people), other: N1('other', P.other) }; };
   function pondRun(cl, o) { // the pond of the plan, or the same with another size (o)
@@ -400,12 +401,20 @@
     if (W.goal === 'farm' && W.place.uphill > 0) h.push(slider('uphill'));
     return h.join('');
   }
+  // phones: every card is a title that opens with a tap; a warning stays open
+  function fold() {
+    const O = W.folds ||= {};
+    document.querySelectorAll('#water .card2:not(#wIn)').forEach((c) => { const h = c.querySelector(':scope>h3'); if (!h) return; const k = W.goal + h.textContent, on = O[k] ?? !!c.querySelector(':scope>.note.warn');
+      c.classList.add('fold'); const set = (v) => { c.classList.toggle('open', v); if (innerWidth <= 900) h.setAttribute('aria-expanded', v); }; set(on); if (innerWidth > 900) return;
+      h.setAttribute('role', 'button'); h.tabIndex = 0; h.onclick = () => { O[k] = !c.classList.contains('open'); set(O[k]); }; h.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h.onclick(); } }; });
+  }
   function draw() {
     const T = TOOLS()[W.goal], p = W.place;
     $('#water').innerHTML = `${p.demo ? `<div class="demo"><b>${L('Example near Morogoro.', 'Mfano karibu na Morogoro.')}</b> ${L('Move the sliders to try it.', 'Sogeza vipimo ujaribu.')} <button class="btn primary sm" id="wGetPro">${passPrice() ? L(`Use it on my land: TSh ${nf(passPrice().amount_tzs)}`, `Tumia kwenye ardhi yangu: TSh ${nf(passPrice().amount_tzs)}`) : L('Use it on my land with Pro', 'Tumia kwenye ardhi yangu kwa Pro')}</button></div>` : ''}
       <div class="say"><div class="av">${drop}</div><div class="bub" id="wSay" aria-live="polite"></div></div>
       <div class="scene"><canvas id="wCv" role="img" aria-label="${T.t}"></canvas><div class="sbar"><button type="button" class="pp" id="wPlay" aria-label="${L('Play or pause', 'Cheza au simamisha')}"></button><input type="range" id="wT" min="0" max="364" value="0" aria-label="${L('Day', 'Siku')}"><span id="wDay"></span></div></div>
       <div class="yrs" id="wYrs"></div>
+      <button type="button" class="btn tertiary phonly" id="wEdit" aria-controls="wIn">${L('Change the plan', 'Badili mpango')}</button>
       <div class="card2" id="wIn">${inputs()}<button type="button" class="btn tertiary" id="wBest">${L('Choose the best for me', 'Nichagulie bora zaidi')}</button><p class="helper" id="wBestMsg" role="status"></p>
         <details class="adv" id="wMore"><summary>${L('More settings', 'Mipangilio zaidi')}</summary><div id="wMoreIn">${more()}</div></details></div>
       <div id="wOut"></div>${W.goal === 'farm' ? '' : dwgCard()}<div class="card2" id="wFut" hidden></div>
@@ -414,7 +423,8 @@
         <form id="wAsk"><input class="inp" id="wQ" maxlength="600" autocomplete="off" aria-label="${L('Your question', 'Swali lako')}" placeholder="${L('Your question', 'Swali lako')}"><button class="btn primary">${L('Ask', 'Uliza')}</button></form><div class="ai-box" id="wAi" hidden></div></div>
       <div class="row noprint" style="margin:14px 0"><button class="btn tertiary sm" id="wPdf">${L('Save as PDF', 'Hifadhi PDF')}</button><button class="btn tertiary sm" id="wCsv">${L('Download data', 'Pakua takwimu')}</button><button class="btn ghost sm" id="wLand">${L('Change land', 'Badili ardhi')}</button></div>
       <p class="fine" id="wSrc"></p>`;
-    wire($('#water')); drawParts(); drawFuture();
+    wire($('#water')); drawParts(); drawFuture(); fold();
+    const edit = (v) => { W.edit = v; $('#wIn').classList.toggle('open', v); $('#wEdit').setAttribute('aria-expanded', v); $('#wEdit').textContent = v ? L('Close the choices', 'Funga machaguo') : L('Change the plan', 'Badili mpango'); }; edit(W.edit ?? !!p.demo); $('#wEdit').onclick = () => edit(!W.edit);
     $('#wGetPro') && ($('#wGetPro').onclick = () => own(W.goal));
     if (W.bestMsg) { $('#wBestMsg').textContent = W.bestMsg; W.bestMsg = ''; } $('#wDwgPdf') && ($('#wDwgPdf').onclick = printSheets, $('#wDxf').onclick = saveDxf);
     $('#wBest').onclick = () => best(); $('#wPlay').onclick = () => (mv.on ? stop() : play()); $('#wT').oninput = (e) => { stop(); mv.d = +e.target.value; paint(); };
@@ -513,7 +523,7 @@
     $('#wSay').innerHTML = (P50() && cl.model ? `<span class="tag info">${L('About 2050', 'Kama 2050')}</span> ` : '') + say; $('#wOut').innerHTML = html;
     $('#wYrs').innerHTML = chips('year', [['typical', L('Normal year', 'Mwaka wa kawaida')], ['dry', L('Dry year', 'Mwaka mkavu')], ['wet', L('Wet year', 'Mwaka wa mvua nyingi')]], P.year); $('#wYrs').querySelectorAll('button').forEach((b) => b.onclick = () => { P.year = b.dataset.v; drawParts(); movie(); mv.d = 0; play(); });
     $('#wOut').querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { P.plant = +b.dataset.d; calc(); });
-    $('#wSee') && ($('#wSee').onclick = seeMap); $('#wAuto') && ($('#wAuto').onclick = () => { locate(true); calc(); });
+    fold(); $('#wSee') && ($('#wSee').onclick = seeMap); $('#wAuto') && ($('#wAuto').onclick = () => { locate(true); calc(); });
     $('#wFlood') && ($('#wFlood').onclick = () => { const v = (P.mode !== 'land' ? P.tank : 0) + (P.mode !== 'roof' ? P.pond : 0); W.goal = 'flood'; document.body.dataset.goal = 'flood'; stop(); catchLayer(null); F.testStorage(v); });
     $('#wToFlood') && ($('#wToFlood').onclick = () => { if (W.place.demo) return example('flood'); start('flood'); F.goStep(2); });
     $('#wToHarvest') && ($('#wToHarvest').onclick = () => { const pond = r.pond, use = Math.max(0.1, r.needDry / r.len); W.goal = 'harvest'; document.body.dataset.goal = 'harvest'; P.mode = 'land'; P.pond = E.clamp(nice(pond), 5, 20000); P.landUse = E.clamp(nice(use), 0.05, 200); calc(true); F.top(); });
