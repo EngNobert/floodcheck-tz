@@ -2487,7 +2487,7 @@ function admCode(msg) {
     <form id="cForm" hidden style="margin-top:16px">${field('cCode', 'Code from the email', 'inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678" style="font-size:24px;letter-spacing:3px"')}<button class="btn primary" id="cGo">Log in</button></form>
     <div id="cMsg" aria-live="polite"></div><p class="helper" style="margin-top:20px">You stay logged in for 30 days. <button class="link" type="button" id="cPass">Use a password</button></p></div>`;
   const say = (kind, t) => { $('#cMsg').innerHTML = `<div class="note ${kind}">${esc(t)}</div>`; };
-  $('#cPass').onclick = () => admLogin();
+  $('#cPass').onclick = () => { newPass = false; admLogin(); };
   $('#cSend').onclick = async (e) => {
     const b = e.target; b.disabled = true; b.textContent = 'Sending…';
     try { const j = await ownerApi('code'); say('ok', `Code sent to ${j.sent_to}. Check Spam too.`); }
@@ -2525,7 +2525,7 @@ function admLogin(msg) {
     <div id="aMsg"></div>
   </form>`;
   $('#aCode').onclick = () => admCode();
-  $('#aForgot').onclick = () => admForgot($('#aEmail').value.trim());
+  $('#aForgot').onclick = () => { newPass = true; admCode('Log in with an email code. Then type your new password.'); };
   $('#admForm').onsubmit = async (e) => {
     e.preventDefault();
     const { error } = await admClient().auth.signInWithPassword({ email: $('#aEmail').value.trim(), password: $('#aPass').value });
@@ -2533,43 +2533,14 @@ function admLogin(msg) {
     admLoad();
   };
 }
-// Reset by email. The email link may open another site (the login server is shared), so the link is pasted here instead.
-function admForgot(email) {
-  $('#admBody').innerHTML = `<div style="max-width:420px">
-    <h3 class="h3">Reset your password</h3>
-    <div class="field"><label class="lbl" for="rEmail">1. Your email</label><input class="inp" id="rEmail" type="email" autocomplete="username" value="${esc(email)}"></div>
-    <div class="row"><button class="btn primary" id="rSend">Send reset email</button><button class="btn ghost" id="rBack">Back</button></div><div id="rMsg1"></div>
-    <form id="rForm" style="margin-top:20px">
-      <div class="field"><label class="lbl" for="rLink">2. Paste the link from the email</label><input class="inp" id="rLink" autocomplete="off" required><div class="helper">In the email, press and hold the link and choose Copy link address. If you already opened it, copy the address of the page it opened.</div></div>
-      <div class="field"><label class="lbl" for="rPass">3. New password (at least 10 characters)</label><input class="inp" id="rPass" type="password" autocomplete="new-password" minlength="10" required></div>
-      <button class="btn primary" type="submit" id="rSave">Save new password</button><div id="rMsg2"></div></form></div>`;
-  const say = (id, kind, t) => { $(id).innerHTML = `<div class="note ${kind}">${esc(t)}</div>`; };
-  let proven = false;
-  $('#rBack').onclick = () => admLogin();
-  $('#rSend').onclick = async () => {
-    const em = $('#rEmail').value.trim(); if (!em) return say('#rMsg1', 'warn', 'Enter your email first.');
-    $('#rSend').disabled = true;
-    const { error } = await admClient().auth.resetPasswordForEmail(em);
-    if (error) say('#rMsg1', 'err', error.message); else say('#rMsg1', 'ok', 'If this email has an account, a reset email is on its way. Check Spam too.');
-    setTimeout(() => { if ($('#rSend')) $('#rSend').disabled = false; }, error ? 0 : 60000);
-  };
-  $('#rForm').onsubmit = async (e) => {
-    e.preventDefault(); $('#rSave').disabled = true;
-    try {
-      const auth = admClient().auth;
-      if (!proven) {
-        let u; try { u = new URL($('#rLink').value.trim()); } catch { throw new Error('This is not a link. Copy the whole link from the email.'); }
-        const h = new URLSearchParams(u.hash.slice(1)), q = u.searchParams, token = q.get('token_hash') || q.get('token');
-        let r;
-        if (h.get('access_token') && h.get('refresh_token')) r = await auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') });
-        else if (token) r = await auth.verifyOtp({ token_hash: token, type: 'recovery' });
-        else throw new Error(h.get('error_description') || 'This is not the reset link. Copy the link from the reset email.');
-        if (r.error) throw r.error;
-        proven = true;
-      }
-      const { error } = await auth.updateUser({ password: $('#rPass').value }); if (error) throw error;
-      admLoad();
-    } catch (x) { say('#rMsg2', 'err', x.message); $('#rSave').disabled = false; }
+// No reset links: the code from our own email logs the owner in, and the new password is set here.
+let newPass = false;
+const admPassHTML = () => `<details id="admPw" style="margin-top:32px" ${newPass ? 'open' : ''}><summary>Change password</summary><form id="pwF" style="max-width:360px;margin-top:12px">${field('pwNew', 'New password (at least 10 characters)', 'type="password" autocomplete="new-password" minlength="10" maxlength="72" required')}<button class="btn primary" id="pwGo">Save password</button><div id="pwMsg" aria-live="polite"></div></form></details>`;
+function wirePass() {
+  if (newPass) { newPass = false; $('#admPw').scrollIntoView({ block: 'center' }); $('#pwNew').focus(); }
+  $('#pwF').onsubmit = async (e) => {
+    e.preventDefault(); $('#pwGo').disabled = true; const { error } = await admClient().auth.updateUser({ password: $('#pwNew').value });
+    $('#pwMsg').innerHTML = error ? `<div class="note err">${esc(error.message)}</div>` : '<div class="note ok">New password saved.</div>'; $('#pwGo').disabled = false; if (!error) $('#pwNew').value = '';
   };
 }
 async function admCall(action, extra = {}) {
@@ -2625,8 +2596,9 @@ function admRender(d) {
     <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Save key</button></div>
   </form>
   <h3 class="h3" style="font-size:16px;margin:24px 0 8px">Test the full AI advisor</h3>
-  <div class="row"><button class="btn tertiary sm" id="e2e">Ask a test question as a visitor would</button></div><div id="e2eOut" class="ai-box" style="display:none"></div></details>`;
-  wireAdmPay(d); wirePhone();
+  <div class="row"><button class="btn tertiary sm" id="e2e">Ask a test question as a visitor would</button></div><div id="e2eOut" class="ai-box" style="display:none"></div></details>
+  ${admPassHTML()}`;
+  wireAdmPay(d); wirePhone(); wirePass();
   $('#pProv').onchange = () => { const [u, m] = PROV_DEF[$('#pProv').value]; $('#pUrl').value = u; $('#pModel').value = m; $('#pLabel').value = $('#pProv').selectedOptions[0].text.split(' ')[0] + ' main'; };
   $('#addForm').onsubmit = async (e) => {
     e.preventDefault();
