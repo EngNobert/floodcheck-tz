@@ -111,6 +111,7 @@
     'Will this land flood?': 'Je, ardhi hii hufurika?',
     'Language': 'Lugha', 'How it works': 'Jinsi inavyofanya kazi', 'Open panel': 'Fungua paneli', 'Show more map': 'Onyesha ramani zaidi',
     'Map': 'Ramani', 'Drag to resize the panel': 'Buruta kubadili ukubwa wa paneli', 'Hide panel': 'Ficha paneli', 'Hide': 'Ficha',
+    'Where is the land?': 'Ardhi iko wapi?', 'More ways': 'Njia nyingine', 'Change the land': 'Badili ardhi', 'Open': 'Fungua', 'Plan': 'Mpango', 'See the water on the map': 'Ona maji kwenye ramani', 'Why this answer': 'Kwa nini jibu hili', 'Map type and layers': 'Aina ya ramani',
     'Steps': 'Hatua', 'Land': 'Ardhi', 'Rain': 'Mvua', 'Build': 'Ujenzi', 'Result': 'Majibu', 'Sections': 'Sehemu',
     'Hi, I’m Maji, your flood guide.': 'Habari, mimi ni Maji, mwongozo wako wa mafuriko.',
     'I’ll tell you if this land floods, and how to build safely. First, show me the land.': 'Nitakuambia kama ardhi hii hufurika, na jinsi ya kujenga salama. Kwanza, nionyeshe ardhi.',

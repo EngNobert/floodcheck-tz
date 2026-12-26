@@ -76,3 +76,43 @@ body:not([data-goal=flood]) #next1:disabled{display:none}
 #fixBar .helper{margin:0 0 6px}@media (min-width:901px){.fixing #hint{display:none!important}}
 #fixBar .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
 @media (max-width:900px){.fixing #searchbox,.fixing #layers{display:none!important}body.fixing:not([data-goal=flood]) #hint{top:12px}#fixBar .helper{display:none}#fixBar,.panel-hidden #fixBar{left:50%;bottom:calc(var(--sheetPx,0px) + 12px);width:calc(100% - 24px);padding:8px 14px 12px}#fixBar .row{margin-top:4px;gap:6px}#fixBar .row .btn{flex:1 1 auto;padding:0 10px}}
+
+/* ===== phones: one back button, one title, a free map, big buttons ===== */
+.phonly{display:none!important}
+@media (max-width:900px){
+  .phonly{display:flex!important} body{padding-bottom:0}
+  #tabbar,#stepper,#panelHide,#panelOpen,.maplibregl-ctrl-compass{display:none!important}
+  .app{height:calc(100dvh - 56px)} header.shell{padding:0 12px} body:not(.at-home) .brand{font-size:0;gap:0} body:not(.at-home) #homeBtn span{display:inline}
+  aside#panel{padding-bottom:calc(12px + env(safe-area-inset-bottom))} body.drawing aside#panel,body.fixing aside#panel{display:none} body.drawing,body.fixing{--sheetPx:0px}
+  #grip{padding:14px 12px 6px;gap:8px} #grip button{height:44px;padding:0 14px 0 10px;font-size:15px;font-weight:600;flex:none} #gripT{flex:1;justify-content:center;text-align:center;font-size:16px;line-height:20px;font-weight:600;color:var(--ink);pointer-events:none}
+  #grip #sheetMap{order:3} #grip .bar{position:absolute;left:0;right:0;top:0;height:100%;padding:5px 0;align-items:flex-start;z-index:-1} #grip .op{display:none!important} .sheet-peek #grip .op{display:inline!important} .sheet-peek #grip .mp{display:none} .sheet-peek #sheetMap svg{transform:rotate(180deg)}
+  .step{padding:4px 16px 0}
+  /* choosing the land */
+  #tab-land.on{display:flex;flex-direction:column} #tab-land .say,#tab-land .fine,#tab-land #cmpOpen{display:none} .ph-more #tab-land .fine,.ph-more #tab-land #cmpOpen{display:block;order:6;margin:10px 0 0}
+  #tab-land .opts{order:3;display:flex;flex-wrap:wrap;gap:8px;margin:4px 0} #tab-land .opts .opt{flex:1 1 40%;min-height:48px;padding:8px 14px;display:flex;align-items:center;gap:10px;border-radius:14px} #tab-land .opts .opt span{display:none} #tab-land .opts svg{width:22px;height:22px;margin:0;flex:none} #tab-land .opts b{font-size:15px;line-height:19px}
+  #walkBtn,#fileBtn,body:not(.has-site) #pickBtn{display:none!important} .ph-more #walkBtn,.ph-more #fileBtn{display:flex!important}
+  #gpsBtn{order:4;min-height:48px;border-radius:14px;background:#fff;text-decoration:none;font-weight:500;color:var(--ink);padding:8px 14px;margin:4px 0;text-align:left} #phMore{order:5;min-height:44px;align-items:center;justify-content:center;font-weight:600}
+  #siteInfo{order:1;margin:0 0 8px} body:not(.has-site) #siteInfo,body:not(.has-site) #tab-land .nav,.has-site #gpsBtn,.ph-more #phMore,.roofs #phMore{display:none!important}
+  #tab-land .nav{order:2;margin:0 0 6px;display:flex;flex-direction:column;gap:4px} #tab-land .nav .btn{width:100%;justify-content:center;margin:0} #tab-land .nav .primary{min-height:52px;font-size:17px}
+  #tab-rain .nav,#tab-build .nav{position:sticky;bottom:-12px;background:var(--sand);padding:10px 0 14px;margin-top:12px;z-index:3} #tab-rain .nav [data-back],#tab-build .nav [data-back]{display:none} #tab-rain .nav .btn,#tab-build .nav .btn{flex:1;min-height:52px;justify-content:center}
+  /* map buttons: one column, thumb size */
+  #searchbox{top:10px} #hereBtn,#phLayers{position:absolute;z-index:6;right:10px;width:44px;height:44px;border-radius:12px;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);align-items:center;justify-content:center} #hereBtn{top:66px} #phLayers{top:116px} #phLayers svg{width:22px;height:22px;fill:var(--blue)} .ph-layers #phLayers{background:var(--blue)} .ph-layers #phLayers svg{fill:#fff}
+  .maplibregl-ctrl-top-right{top:166px!important} .maplibregl-ctrl-top-right .maplibregl-ctrl{margin:0 10px 0 0!important;border-radius:12px} .maplibregl-ctrl-top-right button{width:44px!important;height:44px!important}
+  #mapwrap #layers{display:none!important} .ph-layers #mapwrap #layers{display:flex!important;flex-direction:column;align-items:stretch;top:116px;left:auto;right:64px;width:min(230px,calc(100% - 80px));border-radius:16px;overflow:visible;z-index:8} .ph-layers #layers .btn,.ph-layers #layers select{height:44px;font-size:15px;justify-content:flex-start;padding:0 12px;width:100%} body:not([data-goal=flood]) #layers select{display:none}
+  #mapwrap #hint{top:66px!important;left:10px;right:64px;transform:none;width:auto!important;max-width:none!important;text-align:center;font-size:16px;line-height:21px;padding:12px 16px;border-radius:14px;pointer-events:none} body.fixing #mapwrap #hint{top:10px!important}
+  #hereCard{top:66px;right:64px} #mapwrap #legend{left:10px;right:auto;bottom:calc(var(--sheetPx,0px) + 66px)}
+  #mapwrap #drawBar,body.panel-hidden #drawBar{left:10px;right:10px;bottom:calc(12px + env(safe-area-inset-bottom))!important;transform:none;width:auto;max-width:none;padding:12px} #drawBar .row{flex-wrap:nowrap!important} #drawBar .btn.sm{height:48px;flex:1 1 auto;padding:0 10px;justify-content:center;font-size:15px} #drawBar #dbFinish{flex-grow:2} #dbInfo{font-size:15px!important;color:var(--text)}
+  #timeline{height:52px} #playBtn{width:44px;height:44px;min-width:44px} #tlMin{display:none!important}
+  /* only what this step needs */
+  body:not(.at-home) #lang,[data-step="1"]:not(.at-home) #homeBtn,[data-step="1"] #sheetMap,[data-step="1"] #hereBtn,[data-step="1"] #phLayers,.has-site:not(.ph-more) #tab-land .opts,.has-site #phMore .a,body:not(.has-site) #phMore .b{display:none!important}
+  [data-step="1"] #gripT{padding-right:44px} [data-step="1"] .maplibregl-ctrl-top-right{top:66px!important} #tab-land .opts .opt{flex-direction:row}
+  body:not([data-step="1"]) #searchbox{display:none!important} body:not([data-step="1"]) #hereBtn,body:not([data-step="1"]) #mapwrap #hint{top:10px!important} body:not([data-step="1"]) #phLayers{top:60px} body:not([data-step="1"]) #mapwrap #layers{top:60px} body:not([data-step="1"]) .maplibregl-ctrl-top-right{top:110px!important}
+  body.drawing #legend,body.fixing #legend{display:none!important} #mapwrap{background:var(--sand)}
+  /* working, then a short result */
+  #steps{padding:0;margin:8px 0;background:none;min-height:96px} #steps li:not(.run){display:none} #resSay:has(~ #results:not([hidden])){display:none} #resSay .av{display:none} #resSay{margin:4px 0 8px}
+  #results>.sec:first-child{padding:16px} #results>.sec>.eyebrow:first-child{display:none} #phSee{width:100%;min-height:52px;justify-content:center;font-size:17px;margin:12px 0} #results .kpis{margin:0;grid-template-columns:1fr 1fr}
+  .phl{margin:12px 0;border-radius:16px;overflow:hidden;background:#fff} .phd{border-bottom:1px solid var(--border)} .phd:last-child{border:0} .phd>summary{list-style:none;display:flex;align-items:center;gap:.3em;min-height:56px;padding:10px 44px 10px 16px;font-size:16px;line-height:21px;font-weight:500;color:var(--ink);cursor:pointer;position:relative} .phd>summary::-webkit-details-marker{display:none} .phd>summary::after{content:'';position:absolute;right:20px;top:50%;width:9px;height:9px;margin-top:-7px;border-right:2px solid var(--blue);border-bottom:2px solid var(--blue);transform:rotate(45deg)} .phd[open]>summary::after{transform:rotate(225deg);margin-top:-2px} .phd>summary b{font-weight:500}
+  .phd>*:not(summary){margin:0!important;padding:0 16px 16px!important;border:0!important;box-shadow:none!important;border-radius:0!important}
+}
+@media (max-width:620px){.tool{display:grid;grid-template-columns:44px 1fr;gap:4px 12px;align-items:center} .tool .pic{margin:0} .tool ul{display:none} .tool p{grid-column:1/-1;margin:2px 0 8px} .tool .btn{grid-column:1/-1;min-height:48px}}
+@media print{.phd>summary::after{display:none}}

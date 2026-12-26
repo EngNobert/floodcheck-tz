@@ -64,7 +64,7 @@
   W.own = own; W.example = example;
   function start(goal, set = {}) {
     W.goal = goal; W.ask = set; W.hist = []; document.body.dataset.goal = goal; showHome(false); W.res = null; W.chat = '';
-    document.body.classList.remove('roofs'); $('#wStart').innerHTML = ''; smartLayer(); if (goal === 'flood') { F.setMode(null); catchLayer(null); return F.goStep(1); }
+    document.body.classList.remove('roofs'); $('#wStart').innerHTML = ''; smartLayer(); if (goal === 'flood') { F.setMode(null); catchLayer(null); F.goStep(1); if (innerWidth <= 900 && !S.site) F.setMode('pick'); return; }
     if (demo()) return open(DEMO.ll, null, DEMO.name);
     if (W.place?.demo) { W.place = null; }
     if (S.site) open(S.site, S.plot, S.siteName); else { catchLayer(null); F.goStep(1); showStart(); }
@@ -227,10 +227,11 @@
   const MOVE = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l5 5h-3.500v6.500H24V11l5 5-5 5v-3.500h-6.500V24H21l-5 5-5-5h3.500v-6.500H8V21l-5-5 5-5v3.500h6.500V8H11z" fill="currentColor"/></svg>';
   const startSay = (t) => { const el = $('#wStart .helper'); if (el) el.textContent = t; };
   function showStart() {
-    const h = W.goal === 'harvest', box = $('#wStart'); document.body.classList.toggle('roofs', h); if (innerWidth <= 900) window.sheetTo?.('peek'); else window.showPanel && document.body.classList.contains('panel-hidden') && showPanel();
+    const h = W.goal === 'harvest', box = $('#wStart'); document.body.classList.toggle('roofs', h); if (innerWidth > 900) window.showPanel && document.body.classList.contains('panel-hidden') && showPanel();
     F.landSay(TOOLS()[W.goal].t, h ? L('Find your house on the map and tap its roof. I measure it for you.', 'Tafuta nyumba yako kwenye ramani, gusa paa lake. Nitalipima mwenyewe.') : W.goal === 'pond' ? L('Tap the corners of your plot. I find the best place and size for the pond.', 'Gusa pembe za kiwanja chako. Nitatafuta mahali na ukubwa bora wa bwawa.') : L('Tap the corners of your farm.', 'Gusa pembe za shamba lako.'));
     box.innerHTML = h ? `<div class="row"><button type="button" class="btn primary" id="wsTap">${L('Tap my roof', 'Gusa paa langu')}</button><button type="button" class="btn tertiary" id="wsDraw">${L('Draw the roof', 'Chora paa')}</button><button type="button" class="btn tertiary" id="wsPlot">${L('Draw my plot', 'Chora kiwanja')}</button></div><p class="helper" role="status">${L('Zoom in until you see your house. White lines are roofs you can tap.', 'Vuta karibu hadi uone nyumba yako. Mistari myeupe ni mapaa unayoweza kugusa.')}</p>` : '';
     if (h) { $('#wsTap').onclick = tapMode; $('#wsDraw').onclick = W.drawRoof; $('#wsPlot').onclick = () => { F.S.drawFor = ''; F.setMode('draw'); }; tapMode(); } else { F.S.drawFor = ''; F.setMode('draw'); }
+    window.sheetFit?.();
   }
   function tapMode() { F.S.drawFor = ''; F.setMode('roof'); F.hint(L('Zoom in and tap your roof', 'Vuta karibu kisha gusa paa lako')); F.map.fire('moveend'); }
 

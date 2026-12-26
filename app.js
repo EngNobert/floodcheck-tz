@@ -186,6 +186,7 @@ function setMode(m) {
   else if (m === 'walk') { S.drawPts = []; updDraw(); hint('Stand at a corner and press “Add corner here”. Walk to the next corner and repeat.'); startWalk(); }
   else if (m === 'report') hint('Tap where the flood happened');
   else { hint(''); S.hover = null; updDraw(); }
+  document.body.classList.toggle('drawing', m === 'draw' || m === 'walk'); if (m === 'report') window.sheetTo?.('peek'); else window.sheetFit?.();
 }
 $('#pickBtn').onclick = () => setMode(S.mode === 'pick' ? null : 'pick');
 $('#drawBtn').onclick = () => setMode(S.mode === 'draw' ? null : 'draw');
@@ -235,7 +236,7 @@ function updSides() {
   }
   if (!$('#drawBar').hidden) {
     const per = live.reduce((s, p, i) => i ? s + segLen(live[i - 1], p) : s, 0) + (closed ? segLen(live.at(-1), live[0]) : 0);
-    $('#dbInfo').innerHTML = `${P.length} corner${P.length === 1 ? '' : 's'}` + (n > 1 ? ` · boundary ${Math.round(per)} m` : '') + (closed ? ` · area <b>${areaTxt(ringArea(live))}</b>` : '') + (S.mode === 'walk' ? `<br>${S.gpsTxt || 'Waiting for GPS…'}` : '');
+    $('#dbInfo').innerHTML = LL(`${P.length} corner${P.length === 1 ? '' : 's'}`, `Pembe ${P.length}`) + (n > 1 ? LL(` · boundary ${Math.round(per)} m`, ` · mpaka mita ${Math.round(per)}`) : '') + (closed ? ` · <b>${LL(areaTxt(ringArea(live)), areaTxt(ringArea(live)).replace(/([\d.]+) acres/, 'ekari $1'))}</b>` : '') + (S.mode === 'walk' ? `<br>${S.gpsTxt || 'Waiting for GPS…'}` : '');
     $('#dbFinish').disabled = P.length < 3;
   }
 }
@@ -379,7 +380,7 @@ function setSite(ll, poly, name) {
   map.getSource('plot')?.setData({ type: 'FeatureCollection', features: [feat] });
   const area = poly ? ringArea(poly.coordinates[0], ll[1]) : null;
   $('#siteInfo').innerHTML = `<span class="tag info">${esc(name || 'Site')}</span> ${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}${area ? ` · plot ${area > 10000 ? (area / 10000).toFixed(2) + ' ha' : Math.round(area) + ' m²'}` : ' · a 30 m plot around the point is checked'}`;
-  $('#runBtn').disabled = $('#next1').disabled = $('#now1').disabled = false;
+  $('#runBtn').disabled = $('#next1').disabled = $('#now1').disabled = false; document.body.classList.add('has-site'); document.body.classList.remove('ph-more'); window.sheetFit?.();
 }
 
 /* ================= storm UI ================= */
@@ -1073,7 +1074,7 @@ async function runAssessment(opts = {}) {
   await mapReady; // map layers must exist before the run draws on them
   $('#stepper [data-step="4"]').disabled = false; goStep(4, true); maji('<b>Working on it.</b> I’m building the ground, the rain and the rivers, then letting the water flow. Watch the map: the flood appears as it happens.');
   setBusy(true); stopPlay(); S.frames = []; currentF = null;
-  stepsInit(); $('#results').hidden = true; $('#simbar').hidden = false; $('#simbar').firstChild.style.width = '0';
+  stepsInit(); $('#results').hidden = true; window.sheetFit?.(); $('#simbar').hidden = false; $('#simbar').firstChild.style.width = '0';
   const [lon, lat] = S.site;
   let sizeKm = +$('#area').value;
   if (S.plot) { // make sure the plot sits well inside the model area
@@ -1500,7 +1501,22 @@ function renderResults(r, opts = {}) {
   $('#printBtn').onclick = async () => { try { $('#printmap').src = (await grabMap()).toDataURL('image/jpeg', 0.85); } catch {} setTimeout(() => window.print(), 200); };
   $('#shareBtn').onclick = () => { const u = location.origin + location.pathname + `#@${S.site[1].toFixed(5)},${S.site[0].toFixed(5)}`; navigator.clipboard?.writeText(u); $('#shareBtn').textContent = 'Link copied'; };
   proAfterRender(r);
-
+  if (innerWidth <= 900) shortResults();
+}
+/* phones: the answer and the main numbers first; every other part is one tap away */
+function shortResults() {
+  const R = $('#results'), first = R.children[0], v = first.querySelector('.verdict'), kp = R.querySelector('.kpis'), open = S.phOpen ||= new Set();
+  const parts = [...[...first.children].filter((e) => e !== v && !e.classList.contains('eyebrow')), ...[...R.children].slice(1)].filter((e) => !e.hidden && e.querySelector('h3, .kpis'));
+  const rank = (e) => e.matches('.advice') ? 0 : e.querySelector('#aiQ') ? 1 : e.matches('.mit') ? 2 : 3;
+  const b = document.createElement('button'); b.className = 'btn primary'; b.id = 'phSee'; b.textContent = 'See the water on the map'; b.onclick = () => { sheetTo('peek'); if ($('#playBtn').getAttribute('aria-pressed') !== 'true') $('#playBtn').click(); }; v.after(b);
+  const wrap = document.createElement('div'); wrap.className = 'phl'; first.after(wrap);
+  parts.sort((a, c) => rank(a) - rank(c)).forEach((e) => {
+    const d = document.createElement('details'), s = document.createElement('summary'), h = e.querySelector('h3'), eb = e.querySelector('.eyebrow'); d.className = 'phd';
+    if (h && !e.querySelector('.kpis')) { s.innerHTML = `<span>${h.innerHTML}</span>`; h.remove(); } else s.textContent = 'Why this answer'; eb?.remove();
+    const key = rank(e) + s.textContent; d.open = open.has(key) || e.matches('.mit') && !!S.mitRes; d.ontoggle = () => { d.open ? open.add(key) : open.delete(key); };
+    d.append(s, e); wrap.append(d);
+  });
+  b.after(kp); if (S.step === 4) sheetTo('full');
 }
 function personSVG(d) {
   const H = 150, px = H / 2.0, wl = Math.min(H, d * px);
@@ -1907,7 +1923,7 @@ function openWork(w) {
 }
 
 /* --- on the result page --- */
-function clearSite() { S.site = null; S.plot = null; S.siteName = ''; $('#next1').disabled = $('#runBtn').disabled = $('#now1').disabled = true; $('#siteInfo').textContent = 'No land chosen yet.'; map.getSource('plot')?.setData({ type: 'FeatureCollection', features: [] }); }
+function clearSite() { document.body.classList.remove('has-site'); S.site = null; S.plot = null; S.siteName = ''; $('#next1').disabled = $('#runBtn').disabled = $('#now1').disabled = true; $('#siteInfo').textContent = 'No land chosen yet.'; map.getSource('plot')?.setData({ type: 'FeatureCollection', features: [] }); }
 function proAfterRender(r) {
   proSlot(); if (isExample(S.site) && !mayUse(S.site)) return;
   const p = proSummary(r), lv = LV[r.level]; saveWork('flood', S.site, r.name || '', { title: LL(lv[1], lv[2]), text: $('#results .verdict p')?.innerText || '', rows: [[LL('Score', 'Alama'), p.score + '/100'], [LL('Water on the plot', 'Maji kwenye kiwanja'), fmt(p.depth_m, 2) + ' m'], [LL('Tested rain', 'Mvua iliyojaribiwa'), trT(p.storm)], [LL('Floods about every', 'Hufurika kila'), p.floods_every_years ? p.floods_every_years + LL(' years', ' (miaka)') : LL('rarely', 'mara chache')], [LL('Worst case, 1 in 100 years', 'Hali mbaya zaidi, mara 1 kwa miaka 100'), fmt(p.design_depth_m, 2) + ' m'], [LL('Hours above 15 cm', 'Saa juu ya sm 15'), fmt(p.water_hours, 1)]] }, { poly: S.plot, storm: $('#storm').value, btype: $('#btype').value });
@@ -2380,7 +2396,8 @@ function goStep(n, force) {
   document.querySelectorAll('#panel .step').forEach((el) => el.classList.toggle('on', +el.dataset.step === n));
   document.querySelectorAll('#stepper button').forEach((b) => { const k = +b.dataset.step; b.classList.toggle('on', k === n); b.classList.toggle('done', k < n); });
   document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.go === String(n)));
-  S.step = n; $('#panel').scrollTop = 0;
+  if (n !== 1 && S.mode === 'pick') setMode(null);
+  S.step = n; document.body.dataset.step = n; $('#panel').scrollTop = 0; window.sheetStep?.(n);
   if (document.body.classList.contains('panel-hidden') && window.showPanel) showPanel();
 }
 document.querySelectorAll('#stepper button').forEach((b) => b.onclick = () => goStep(+b.dataset.step));
@@ -2412,10 +2429,18 @@ document.querySelectorAll('#tabbar button').forEach((b) => b.onclick = () => {
 /* ===== drag / hide / bring back the panel ===== */
 (function panelControls() {
   const P = $('#panel'), mob = () => innerWidth <= 900, app = document.querySelector('.app');
-  const snaps = () => { const H = app.clientHeight; return [96, Math.round(H * 0.5), Math.round(H * 0.9)]; };
-  const setSheet = (px, save = true) => { const H = app.clientHeight; px = Math.max(72, Math.min(H * 0.94, px)); P.style.setProperty('--sheet', px + 'px'); document.documentElement.style.setProperty('--sheetPx', px + 'px'); if (save) localStorage.setItem('fcSheet', String(Math.round(px / H * 100))); setTimeout(() => map.resize(), 250); };
+  const snaps = () => { const H = app.clientHeight; return [64, Math.round(H * 0.5), H]; };
+  const setSheet = (px, save = true) => { const H = app.clientHeight; px = Math.max(64, Math.min(H, px)); document.body.classList.toggle('sheet-peek', px < 90); P.style.setProperty('--sheet', px + 'px'); document.documentElement.style.setProperty('--sheetPx', px + 'px'); if (save) localStorage.setItem('fcSheet', String(Math.round(px / H * 100))); setTimeout(() => map.resize(), 250); };
   window.sheetTo = (which) => { if (!mob()) return; const s = snaps(); setSheet(which === 'peek' ? s[0] : which === 'full' ? s[2] : s[1]); };
-  if (mob()) setSheet(app.clientHeight * (+(localStorage.getItem('fcSheet') || 55)) / 100, false);
+  // phones: the sheet is only as tall as what is asked now, so the map stays free
+  window.sheetFit = () => { if (!mob() || (S.step || 1) !== 1 && !(S.step === 4 && $('#results').hidden)) return; P.classList.add('dragging'); P.style.setProperty('--sheet', 'auto'); const h = P.offsetHeight; if (h) setSheet(Math.min(h, app.clientHeight * 0.6), false); requestAnimationFrame(() => P.classList.remove('dragging')); };
+  window.sheetStep = (n) => { $('#gripT').textContent = ({ 1: 'Where is the land?', 2: 'Rain', 3: 'Build', 4: 'Result', 5: 'Plan' })[n]; if (mob()) { if (n === 1) sheetFit(); else sheetTo('full'); if (n === 4) sheetFit(); } };
+  $('#phBack').onclick = () => { const n = S.step || 1; if (n === 1) window.FCW?.home(); else goStep(n === 3 ? 2 : 1); };
+  $('#phMore').onclick = () => { document.body.classList.toggle('ph-more'); sheetFit(); };
+  $('#phLayers').onclick = () => { const on = document.body.classList.toggle('ph-layers'); $('#phLayers').setAttribute('aria-expanded', on); };
+  map.on('click', () => { document.body.classList.remove('ph-layers'); $('#phLayers').setAttribute('aria-expanded', false); });
+  addEventListener('beforeprint', () => document.querySelectorAll('details.phd').forEach((d) => { d.open = true; }));
+  sheetFit();
   // drag the handle (phones: resize the sheet; flick down to see the map)
   let y0 = 0, h0 = 0, t0 = 0, moved = false;
   const bar = $('#gripBar');
@@ -2426,12 +2451,12 @@ document.querySelectorAll('#tabbar button').forEach((b) => b.onclick = () => {
     if (!moved) { const i = s.findIndex((x) => Math.abs(x - h0) < 40); setSheet(s[(i + 1) % 3]); return; } // tap: next size
     if (v > 0.6) setSheet(s[0]); else if (v < -0.6) setSheet(s[2]); else setSheet(s.reduce((a, b) => Math.abs(b - cur) < Math.abs(a - cur) ? b : a)); });
   bar.addEventListener('keydown', (e) => { if (!mob()) return; const s = snaps(), h = P.getBoundingClientRect().height; if (e.key === 'ArrowUp') setSheet(s.find((x) => x > h + 10) || s[2]); if (e.key === 'ArrowDown') setSheet([...s].reverse().find((x) => x < h - 10) || s[0]); });
-  $('#sheetMap').onclick = () => { if (mob()) sheetTo('peek'); else hide(); };
+  $('#sheetMap').onclick = () => { if (!mob()) return hide(); if (!document.body.classList.contains('sheet-peek')) return sheetTo('peek'); sheetTo('full'); sheetFit(); };
   // hide / open (all devices)
   const hide = () => { document.body.classList.add('panel-hidden'); localStorage.setItem('fcPanel', 'hidden'); setTimeout(() => map.resize(), 50); };
-  const show = () => { document.body.classList.remove('panel-hidden'); localStorage.removeItem('fcPanel'); if (mob()) sheetTo('half'); setTimeout(() => map.resize(), 50); };
+  const show = () => { document.body.classList.remove('panel-hidden'); localStorage.removeItem('fcPanel'); if (mob()) { sheetTo('full'); sheetFit(); } setTimeout(() => map.resize(), 50); };
   $('#panelHide').onclick = hide; $('#panelOpen').onclick = show; window.showPanel = show;
-  if (localStorage.getItem('fcPanel') === 'hidden') hide();
+  if (!mob() && localStorage.getItem('fcPanel') === 'hidden') hide();
   // computers: drag the panel's right edge to make it wider or narrower
   const edge = $('#panelEdge'); const place = () => { const r = P.getBoundingClientRect(); edge.style.left = (r.right - 5) + 'px'; };
   const pw = +localStorage.getItem('fcPw'); if (pw) document.documentElement.style.setProperty('--pw', pw + 'px');
@@ -2708,6 +2733,6 @@ window.FC = { trT, acctChanged, hint, setMode, nearLL, clearSite, openPrices: ()
   top: () => { $('#panel').scrollTop = 0; },
   landSay: (a, b) => { $('#landSay').innerHTML = `<b>${esc(a)}</b> ${esc(b)}`; },
   // run the flood on this plot, then run it again with the rain water store
-  testStorage: async (m3) => { S.storeAsk = Math.max(5, Math.round(m3)); $('#storm').value = '10'; $('#storm').dispatchEvent(new Event('change')); await runAssessment().catch((e) => { setBusy(false); throw e; }); $('#mStore').value = String(S.storeAsk); $('#mStore').scrollIntoView({ block: 'center' }); $('#mRun').click(); } };
+  testStorage: async (m3) => { S.storeAsk = Math.max(5, Math.round(m3)); $('#storm').value = '10'; $('#storm').dispatchEvent(new Event('change')); await runAssessment().catch((e) => { setBusy(false); throw e; }); $('#mStore').value = String(S.storeAsk); const dd = $('#mStore').closest('details'); if (dd) dd.open = true; $('#mStore').scrollIntoView({ block: 'center' }); $('#mRun').click(); } };
 readHash();
 })();

@@ -531,9 +531,9 @@ body.panel-hidden #panelEdge{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:0s!important}}
 </style>
-<link rel="stylesheet" href="water.css?v=5">
+<link rel="stylesheet" href="water.css?v=6">
 </head>
-<body>
+<body data-step="1">
 <header class="shell">
   <div class="brand"><span class="mark"><svg aria-hidden="true" viewBox="0 0 512 512"><defs><clipPath id="fcR2"><rect width="512" height="512" rx="112"/></clipPath></defs><g clip-path="url(#fcR2)"><rect width="512" height="512" fill="#F3F6F8"/><g transform="translate(256 256) scale(1.28) translate(-256 -256)"><path d="M40 150c40 10 70 60 96 64 30 4 40-40 70-30 28 10 10 70 40 96 34 30 90 0 120 40 24 32 10 90 40 112H40z" fill="#BFDDF2"/><path d="M300 40c40 30 60 80 110 92 30 8 62-6 62-6v150c-40-10-70 20-100 10-40-14-40-80-80-110-30-22-60-10-70-40-8-26 40-70 78-96z" fill="#BFDDF2"/><path d="M40 250c50 0 70 40 110 44 40 4 60-30 90-10 30 20 20 70 60 90 36 18 80-10 110 18 20 18 22 60 22 60H40z" fill="#7DB8E2"/><path d="M352 40c-30 60-90 96-110 150-22 60 10 110-10 160-14 36-60 70-70 122h84c6-40 40-70 54-112 20-60-10-110 8-160 16-46 70-86 104-160z" fill="#0B3C7A"/><path d="M40 120c60 30 110 70 140 120 22 38 30 80 60 110l-28 34c-34-32-46-80-70-116-28-42-70-74-102-90z" fill="#1A5FB4"/></g></g></svg></span>FloodCheck<small>Will this land flood?</small></div>
   <div class="sp"></div>
@@ -548,7 +548,7 @@ body.panel-hidden #panelEdge{display:none}
 <button id="panelOpen" type="button"><svg viewBox="0 0 32 32"><path d="M4 7h24v3H4zm0 7.5h24v3H4zM4 22h24v3H4z"/></svg>Open panel</button>
 <div id="panelEdge" aria-hidden="true"></div>
 <aside id="panel">
-  <div id="grip"><button id="sheetMap" type="button" aria-label="Show more map"><svg viewBox="0 0 32 32"><path d="M16 22 6 12l2-2 8 8 8-8 2 2z"/></svg>Map</button><div class="bar" id="gripBar" role="separator" aria-label="Drag to resize the panel" tabindex="0"></div><button id="panelHide" type="button" aria-label="Hide panel"><svg viewBox="0 0 32 32"><path d="M8 8l16 16M24 8 8 24" stroke="currentColor" stroke-width="3"/></svg>Hide</button></div>
+  <div id="grip"><button id="phBack" type="button" class="phonly"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M20 6 10 16l10 10 2-2-8-8 8-8z"/></svg>Back</button><b id="gripT" class="phonly" role="heading" aria-level="2">Where is the land?</b><button id="sheetMap" type="button"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 22 6 12l2-2 8 8 8-8 2 2z"/></svg><span class="mp">Map</span><span class="op phonly">Open</span></button><div class="bar" id="gripBar" role="separator" aria-label="Drag to resize the panel" tabindex="0"></div><button id="panelHide" type="button" aria-label="Hide panel"><svg viewBox="0 0 32 32"><path d="M8 8l16 16M24 8 8 24" stroke="currentColor" stroke-width="3"/></svg>Hide</button></div>
   <nav class="stepper" id="stepper" aria-label="Steps">
     <button data-step="1" class="on"><i>1</i>Land</button><button data-step="2" class="fonly"><i>2</i>Rain</button><button data-step="3" class="fonly"><i>3</i>Build</button><button data-step="4" class="fonly" disabled><i>4</i>Result</button><button data-step="5" class="wonly"><i>2</i>Plan</button>
   </nav>
@@ -564,6 +564,7 @@ body.panel-hidden #panelEdge{display:none}
     </div>
     <input type="file" id="fileIn" accept=".kml,.kmz,.geojson,.json" hidden>
     <button class="link" id="gpsBtn">I’m on the land now: use my GPS</button>
+    <button class="link phonly" id="phMore" type="button"><span class="a">More ways</span><span class="b">Change the land</span></button>
     <div id="siteInfo" class="picked">No land chosen yet.</div>
     <div class="nav"><button class="btn primary lg fonly" id="now1" disabled>Check this land now</button><button class="btn ghost" id="next1" disabled><span class="fonly">Choose rain and building</span><span class="wonly" data-notr>➜</span> <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
     <button class="opt wide fonly" id="cmpOpen" type="button"><svg viewBox="0 0 32 32"><path d="M3 6h12v20H3zm14 0h12v20H17z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M5 20c3-2 5-2 8 0M19 18c3-3 5-3 8 0"/></svg><b>See real floods vs the model</b><span>Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts</span></button>
@@ -678,9 +679,10 @@ body.panel-hidden #panelEdge{display:none}
       <option value="none">No overlay</option>
     </select>
   </div>
+  <button id="phLayers" type="button" class="phonly" aria-label="Map type and layers" aria-expanded="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4 3 11l13 7 13-7zM6 15l-3 2 13 7 13-7-3-2-10 5.500zM6 21l-3 2 13 7 13-7-3-2-10 5.500z"/></svg></button>
   <div class="mtool" id="hint"></div>
   <div class="mtool" id="drawBar" hidden>
-    <div id="dbInfo" class="helper" style="margin:0 0 8px"></div>
+    <div id="dbInfo" data-notr class="helper" style="margin:0 0 8px"></div>
     <div class="row" style="gap:8px;flex-wrap:wrap">
       <button class="btn primary sm" id="dbCorner" hidden>Add corner here</button>
       <button class="btn secondary sm" id="dbUndo">Undo point</button>
@@ -786,10 +788,10 @@ body.panel-hidden #panelEdge{display:none}
   </div>
 </div>
 
-<script src="lang-sw.js?v=12"></script>
+<script src="lang-sw.js?v=13"></script>
 <script src="water-engine.js?v=3"></script>
 <script src="water-draw.js?v=1"></script>
-<script src="app.js?v=16"></script>
-<script src="water-ui.js?v=5"></script>
+<script src="app.js?v=17"></script>
+<script src="water-ui.js?v=6"></script>
 </body>
 </html>
