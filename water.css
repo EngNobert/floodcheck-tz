@@ -66,3 +66,13 @@ body:not([data-goal=flood]) #next1:disabled{display:none}
 /* admin page; on a phone every table row becomes a small card, so its buttons are always in view */
 #admModal .box{min-width:0;max-width:100%}#admOut[hidden]{display:none}
 @media (max-width:700px){#admBody table.dt,#admBody table.dt tbody{display:block}#admBody table.dt thead{display:none}#admBody table.dt tr{display:block;padding:10px 12px;border-bottom:1px solid var(--border)}#admBody table.dt td{display:block;height:auto;border:0;padding:2px 0;text-align:left;white-space:normal!important;overflow-wrap:anywhere}}
+
+/* fit the roof outline: big touch areas, small marks so the real roof stays visible */
+#fixBar[hidden]{display:none}#fixBar{left:calc(50% + 218px);bottom:44px;transform:translateX(-50%);padding:12px 16px;background:#fff;border-radius:var(--r-lg);max-width:calc(100% - 16px);z-index:6}
+#fixBar .row{gap:8px;flex-wrap:wrap;margin-top:8px}#fixBar .btn.sm{height:44px}.panel-hidden #fixBar{left:50%}
+.fxv,.fxm{width:44px;height:44px;display:grid;place-items:center;cursor:grab;touch-action:none}.fxv{z-index:3}.fxm{z-index:2}
+.fxv::before{content:"";width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #0B3C7A;box-shadow:0 1px 5px rgba(0,0,0,.5)}.fxv.on::before{background:#FFD23F;width:22px;height:22px}
+.fxm::before{content:"";width:11px;height:11px;border-radius:50%;background:#FFD23F;border:2px solid #161616}.fxc{opacity:.85;z-index:1}
+#fixBar .helper{margin:0 0 6px}@media (min-width:901px){.fixing #hint{display:none!important}}
+#fixBar .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+@media (max-width:900px){.fixing #searchbox,.fixing #layers{display:none!important}body.fixing:not([data-goal=flood]) #hint{top:12px}#fixBar .helper{display:none}#fixBar,.panel-hidden #fixBar{left:50%;bottom:calc(var(--sheetPx,0px) + 12px);width:calc(100% - 24px);padding:8px 14px 12px}#fixBar .row{margin-top:4px;gap:6px}#fixBar .row .btn{flex:1 1 auto;padding:0 10px}}

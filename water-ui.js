@@ -161,29 +161,70 @@
 
   async function smartLayer() { // near houses (thin lines), chosen roofs, and the pond
     await F.mapReady; const map = F.map, fs = [], poly = (ring, t) => fs.push({ type: 'Feature', properties: { t }, geometry: { type: 'Polygon', coordinates: [ring] } }); if (W.goal === 'flood') { W.pin?.remove(); W.pin = null; }
-    else { if (F.S.mode === 'roof' || W.adding) for (const b of W.near || []) poly(b.ring, 'near'); if (W.goal === 'harvest') for (const r of W.roofs || []) poly(r.ring, 'roof'); const p = W.spot, g = p && pondShapeNow();
+    else { if (F.S.mode === 'roof' || W.adding) for (const b of W.near || []) poly(b.ring, 'near'); if (W.goal === 'harvest') for (const r of W.roofs || []) poly(r.ring, W.fix?.r === r ? 'fix' : 'roof'); const p = W.spot, g = p && pondShapeNow();
       if (g) { const t = FCD.local(p.o), q = FCD.pondParts(g.g, g.depth, false, 1), R = (L1, W1) => { const r = FCD.rect(p.x, p.y, L1, W1, p.a).map(t.back); return [...r, r[0]]; }; poly(R(q.L2 + 2, q.W2 + 2), 'bank'); poly(R(g.g.L, g.g.W), 'water'); } }
     const fc = { type: 'FeatureCollection', features: fs }; if (map.getSource('wplan')) return map.getSource('wplan').setData(fc);
     map.addSource('wplan', { type: 'geojson', data: fc }); const by = (o, d) => ['match', ['get', 't'], ...Object.entries(o).flat(), d];
-    map.addLayer({ id: 'wplan-f', type: 'fill', source: 'wplan', paint: { 'fill-color': by({ near: '#fff', roof: '#1A5FB4', bank: '#E3C99A', water: '#2F86CC' }, '#fff'), 'fill-opacity': by({ near: 0.12, roof: 0.5, bank: 0.85, water: 0.85 }, 0.3) } });
-    map.addLayer({ id: 'wplan-l', type: 'line', source: 'wplan', paint: { 'line-color': by({ near: '#fff', roof: '#fff', bank: '#6E5438', water: '#fff' }, '#fff'), 'line-width': by({ near: 1.2, roof: 3, bank: 1, water: 1.5 }, 1) } });
+    map.addLayer({ id: 'wplan-f', type: 'fill', source: 'wplan', paint: { 'fill-color': by({ near: '#fff', roof: '#1A5FB4', fix: '#1A5FB4', bank: '#E3C99A', water: '#2F86CC' }, '#fff'), 'fill-opacity': by({ near: 0.12, roof: 0.5, fix: 0.14, bank: 0.85, water: 0.85 }, 0.3) } });
+    map.addLayer({ id: 'wplan-l', type: 'line', source: 'wplan', paint: { 'line-color': by({ near: '#fff', roof: '#fff', fix: '#FFD23F', bank: '#6E5438', water: '#fff' }, '#fff'), 'line-width': by({ near: 1.2, roof: 3, fix: 3, bank: 1, water: 1.5 }, 1) } });
   }
   F.map.on('moveend', async () => { if (F.S.mode !== 'roof' || F.map.getZoom() < 16) return; const c = F.map.getCenter(); try { W.near = await buildings(...around([c.lng, c.lat], 260)); if (F.S.mode === 'roof') smartLayer(); } catch {} });
   W.tapRoof = async (ll) => { // a tap on a house: its real outline and area
     F.hint(L('Measuring the roof…', 'Napima paa…')); let hit = null, failed = false;
     try { const bs = await buildings(...around(ll, 40)), t = FCD.local(ll), d = (b) => (inside(ll, b.ring) ? 0 : FCD.ringD([0, 0], b.ring.map(t.to))); hit = bs.map((b) => [d(b), b]).sort((a, b) => a[0] - b[0]).find((x) => x[0] < 5)?.[1]; } catch { failed = true; }
     if (F.S.mode !== 'roof' || W.goal !== 'harvest') return; if (!hit) { startSay(failed ? L('The roof map did not load. Draw your roof instead: tap its corners.', 'Ramani ya mapaa haikupakia. Chora paa lako: gusa pembe zake.') : L('No roof is mapped there. Tap its corners to draw it.', 'Paa halipo kwenye ramani hapo. Gusa pembe zake kulichora.')); return W.drawRoof(); }
-    W.roofs = [keepRoof(hit)]; roofReady();
+    W.roofs = [keepRoof(hit)]; fixRoof(0, true);
   };
   W.drawRoof = () => { F.S.drawFor = 'roof'; F.setMode('draw'); F.hint(L('Tap each corner of your roof', 'Gusa kila pembe ya paa lako')); };
   W.roofDrawn = (ring) => { W.roofs = [keepRoof({ ring, area: F.ringArea(ring.slice(0, -1)) })]; roofReady(); };
   function roofReady() { F.setMode(null); const c = F.centroid(W.roofs[0].ring), keep = S.plot && inside(c, S.plot.coordinates[0]); W.place = null; if (!keep) F.setSite(c, null, roofName()); smartLayer(); W.next(); }
+
+  /* --- fit the outline to the real roof: move, add and remove corners --- */
+  const bar = document.createElement('div'); bar.className = 'mtool'; bar.id = 'fixBar'; bar.hidden = true; bar.dataset.notr = ''; $('#drawBar').after(bar);
+  let marks = [];
+  const crosses = (P) => { const s = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])), n = P.length; for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (!i && j === n - 1) continue; const a = P[i], b = P[i + 1], c = P[j], d = P[(j + 1) % n]; if (s(a, b, c) !== s(a, b, d) && s(c, d, a) !== s(c, d, b)) return true; } return false; };
+  function fixRoof(i, first) { // first = just tapped, nothing is paid or calculated yet
+    const R = W.roofs || [], r = R[i]; if (!r) return; W.adding = false; const keep = first ? null : JSON.stringify(R);
+    F.setMode('fix'); W.fix = { r, r0: { ...r }, first, keep, P: r.ring.slice(0, -1).map((p) => [...p]), hist: [], sel: -1 }; document.body.classList.add('fixing'); if (innerWidth <= 900) window.sheetTo?.('peek');
+    bar.hidden = false; bar.innerHTML = `<p class="helper" id="fxHint"></p><div class="top"><div id="fxInfo" role="status"></div><button type="button" class="btn ghost sm" id="fxUndo">${L('Undo', 'Rudisha')}</button></div><div class="row"><button type="button" class="btn primary sm" id="fxOk">${first ? L('Use this roof', 'Tumia paa hili') : L('Done', 'Tayari')}</button><button type="button" class="btn tertiary sm" id="fxDel">${L('Remove corner', 'Ondoa pembe')}</button><button type="button" class="btn tertiary sm" id="fxNo">${first ? L('Other roof', 'Paa lingine') : L('Cancel', 'Ghairi')}</button></div>`;
+    $('#fxOk').onclick = fixDone; $('#fxNo').onclick = () => { F.setMode(null); if (first) tapMode(); else if (innerWidth <= 900) window.sheetTo?.('full'); };
+    $('#fxUndo').onclick = () => { const X = W.fix, h = X.hist.pop(); if (h) { X.P = JSON.parse(h); X.sel = -1; fixDraw(); } }; $('#fxDel').onclick = () => { const X = W.fix; if (X.sel < 0 || X.P.length < 4) return; hold(); X.P.splice(X.sel, 1); X.sel = -1; fixDraw(); };
+    fixHint(); fixDraw(); fixZoom();
+  }
+  const fixHint = () => { const t = W.roofs.length > 1 ? L('Drag the corners to fit the real roof. Tap another roof to fix that one.', 'Buruta pembe zilingane na paa halisi. Gusa paa lingine kulirekebisha.') : L('Drag the corners to fit the real roof. Pull a small dot to add a corner.', 'Buruta pembe zilingane na paa halisi. Vuta kidoti kidogo kuongeza pembe.'); F.hint(t); $('#fxHint').textContent = t; };
+  function fixZoom() { const xs = W.fix.P.map((p) => p[0]), ys = W.fix.P.map((p) => p[1]), wide = innerWidth > 900; setTimeout(() => { if (W.fix) F.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: wide ? { top: 150, bottom: 240, right: 110, left: $('#panel').getBoundingClientRect().right + 80 } : { top: 120, bottom: 300, left: 56, right: 56 }, maxZoom: 21, duration: 500 }); }, 150); }
+  const hold = () => { const h = W.fix.hist; h.push(JSON.stringify(W.fix.P)); if (h.length > 40) h.shift(); };
+  function fixSync() { // the shape on the map and its size, at every move
+    const X = W.fix, a = F.ringArea(X.P), bad = crosses(X.P); if (X.hist.length) { X.r.ring = keepRoof({ ring: [...X.P, X.P[0]], area: a }).ring; X.r.area = +a.toFixed(1); } else Object.assign(X.r, X.r0); smartLayer();
+    $('#fxInfo').innerHTML = bad ? `<b>${L('Two sides cross. Move that corner back.', 'Pande mbili zimekatana. Rudisha pembe hiyo.')}</b>` : `<b>${L('Roof', 'Paa')} ${nf(X.r.area)} m²</b> · ${L(X.P.length + ' corners', 'pembe ' + X.P.length)}`;
+    $('#fxOk').disabled = bad || a < 4; $('#fxDel').disabled = X.sel < 0 || X.P.length < 4; $('#fxUndo').disabled = !X.hist.length;
+  }
+  function fixDraw() { // the handles: corners, a dot in the middle of each side, and one to move the whole roof
+    const X = W.fix; if (!X) return; marks.forEach((m) => m.remove()); marks = []; const map = F.map, P = X.P, n = P.length;
+    const add = (ll, cls, label, o = {}) => { const el = document.createElement('div'); el.className = cls; if (label) { el.setAttribute('aria-label', label); el.title = label; } if (o.text) el.textContent = o.text; if (o.html) el.innerHTML = o.html; const m = new maplibregl.Marker({ element: el, draggable: !!o.drag, offset: o.offset || [0, 0] }).setLngLat(ll).addTo(map); marks.push(m);
+      if (o.drag) { let on = false; m.on('dragstart', () => { on = true; hold(); marks.forEach((q) => { if (q !== m && q.getElement().matches('.fxm,.fxl,.fxc')) q.getElement().style.display = 'none'; }); o.start?.(); }); m.on('drag', () => { const q = m.getLngLat(); o.drag([q.lng, q.lat]); fixSync(); }); m.on('dragend', () => { fixDraw(); }); el.addEventListener('click', (e) => { e.stopPropagation(); if (!on) o.tap?.(); }); } return m; };
+    const px = P.map((p) => map.project(p)), c = F.centroid([...P, P[0]]), pc0 = map.project(c);
+    P.forEach((p, i) => { const j = (i + 1) % n, a = px[i], b = px[j], len = Math.hypot(b.x - a.x, b.y - a.y), mid = [(p[0] + P[j][0]) / 2, (p[1] + P[j][1]) / 2]; let at = -1;
+      if (len > 46 && n < 60) add(mid, 'fxm', L('Pull to add a corner', 'Vuta kuongeza pembe'), { start: () => { at = i + 1; P.splice(at, 0, mid); X.sel = at; }, drag: (q) => { P[at] = q; }, tap: () => { hold(); P.splice(i + 1, 0, mid); X.sel = i + 1; fixDraw(); } });
+      if (len > 80) { let u = (b.y - a.y) / len, v = -(b.x - a.x) / len; if (u * ((a.x + b.x) / 2 - pc0.x) + v * ((a.y + b.y) / 2 - pc0.y) < 0) { u = -u; v = -v; } add(mid, 'seg fxl', '', { text: F.distM(p, P[j]).toFixed(1) + ' m', offset: [u * 30, v * 22] }); } });
+    const w = Math.max(...px.map((p) => p.x)) - Math.min(...px.map((p) => p.x)), h = Math.max(...px.map((p) => p.y)) - Math.min(...px.map((p) => p.y));
+    if (Math.min(w, h) > 90) { let from; add(c, 'wpin fxc', L('Move the whole roof', 'Sogeza paa lote'), { html: MOVE, start: () => { from = P.map((p) => [...p]); }, drag: (q) => { from.forEach((p, i) => { P[i] = [p[0] + q[0] - c[0], p[1] + q[1] - c[1]]; }); marks.forEach((m) => { if (m.fxi != null) m.setLngLat(P[m.fxi]); }); } }); }
+    P.forEach((p, i) => { const m = add(p, 'fxv' + (i === X.sel ? ' on' : ''), L('Drag to move this corner', 'Buruta kusogeza pembe hii'), { start: () => { X.sel = i; }, drag: (q) => { P[i] = q; }, tap: () => { X.sel = X.sel === i ? -1 : i; fixDraw(); } }); m.fxi = i; });
+    fixSync();
+  }
+  F.map.on('zoomend', () => { if (W.fix) fixDraw(); }); F.map.on('rotateend', () => { if (W.fix) fixDraw(); });
+  function fixEnd() { marks.forEach((m) => m.remove()); marks = []; bar.hidden = true; document.body.classList.remove('fixing'); W.fix = null; }
+  W.fixOff = () => { const X = W.fix; if (!X) return; W.roofs = X.keep ? JSON.parse(X.keep) : []; fixEnd(); smartLayer(); }; // left without saying yes: nothing changes
+  function fixDone() { const X = W.fix; if (!X || $('#fxOk').disabled) return; fixEnd(); F.setMode(null); if (X.first) return roofReady(); if (X.hist.length || X.any) roofsChanged(); else smartLayer(); if (innerWidth <= 900) window.sheetTo?.('full'); }
+  W.fixTap = (ll) => { const X = W.fix, i = (W.roofs || []).findIndex((r) => r !== X?.r && inside(ll, r.ring)); if (!X || X.first || i < 0) return; if ($('#fxOk').disabled) return; X.hist.length && (X.any = true); const keep = X.keep, any = X.any; W.fix = { r: W.roofs[i], r0: { ...W.roofs[i] }, keep, any, P: W.roofs[i].ring.slice(0, -1).map((p) => [...p]), hist: [], sel: -1 }; fixDraw(); fixZoom(); };
+  function roofsChanged() { W.plan.roof = Math.round(roofsArea()); W.plan.tank = solve(W.place.cl).best || W.plan.tank; if (/^(Roof|Paa) [\d,]+ m²$/.test(W.place.name)) S.siteName = W.place.name = roofName(); if ($('#wIn')) redrawIn(); calc(); smartLayer(); }
   W.tapMap = (ll) => { // results are open: tap another house to add it, or a chosen one to leave it out
     if (W.goal !== 'harvest' || !W.place || W.place.demo || F.S.step !== 5) return; const R = W.roofs || [], i = R.findIndex((r) => inside(ll, r.ring)); if (i >= 0 && R.length > 1) R.splice(i, 1); else if (i < 0) { const b = (W.near || []).find((x) => inside(ll, x.ring)); if (!b) return; R.push(keepRoof(b)); } else return;
-    W.roofs = R; W.plan.roof = Math.round(roofsArea()); W.plan.tank = solve(W.place.cl).best || W.plan.tank; if ($('#wIn')) redrawIn(); calc(); smartLayer();
+    W.roofs = R; roofsChanged();
   };
 
   /* --- the first screen of a water tool: the map is ready for one tap --- */
+  const MOVE = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l5 5h-3.500v6.500H24V11l5 5-5 5v-3.500h-6.500V24H21l-5 5-5-5h3.500v-6.500H8V21l-5-5 5-5v3.500h6.500V8H11z" fill="currentColor"/></svg>';
   const startSay = (t) => { const el = $('#wStart .helper'); if (el) el.textContent = t; };
   function showStart() {
     const h = W.goal === 'harvest', box = $('#wStart'); document.body.classList.toggle('roofs', h); if (innerWidth <= 900) window.sheetTo?.('peek'); else window.showPanel && document.body.classList.contains('panel-hidden') && showPanel();
@@ -214,7 +255,7 @@
   const pin0 = () => { W.pin?.remove(); W.pin = null; smartLayer(); };
   function pin() { // drag to move the pond
     const s = W.spot, m = siteM(); if (!s || !m) { W.pin?.remove(); W.pin = null; return; }
-    if (!W.pin) { const el = document.createElement('div'); el.className = 'wpin'; el.title = L('Drag to move the pond', 'Buruta kusogeza bwawa'); el.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l5 5h-3.500v6.500H24V11l5 5-5 5v-3.500h-6.500V24H21l-5 5-5-5h3.500v-6.500H8V21l-5-5 5-5v3.500h6.500V8H11z" fill="currentColor"/></svg>';
+    if (!W.pin) { const el = document.createElement('div'); el.className = 'wpin'; el.title = L('Drag to move the pond', 'Buruta kusogeza bwawa'); el.innerHTML = MOVE;
       W.pin = new maplibregl.Marker({ element: el, draggable: true }); const mv2 = () => { const q = W.pin.getLngLat(), t = siteM()?.t; if (!t || !W.spot) return; const [x, y] = t.to([q.lng, q.lat]); W.spot = { ...W.spot, x, y, user: true }; }; W.pin.on('drag', () => { mv2(); smartLayer(); }); W.pin.on('dragend', () => { mv2(); locate(); calc(); }); W.pin.setLngLat(m.t.back([s.x, s.y])).addTo(F.map); }
     else W.pin.setLngLat(m.t.back([s.x, s.y]));
   }
@@ -346,7 +387,7 @@
   const USES = () => [['cattle', L('Animals', 'Mifugo')], ['garden', L('Watering crops', 'Umwagiliaji')], ['people', L('Home', 'Nyumbani')], ['fish', L('Fish', 'Samaki')], ['other', L('Bricks, building, business', 'Matofali, ujenzi, biashara')]];
   function inputs() {
     const P = W.plan;
-    if (W.goal === 'harvest') return chips('mode', [['roof', L('From the roof', 'Kwenye paa')], ['land', L('From the land', 'Kwenye ardhi')], ['both', L('Both', 'Vyote')]], P.mode) + (P.mode !== 'land' ? slider('people') + (W.place.demo ? '' : `<button type="button" class="link" data-addroof>${(W.roofs || []).length ? L(`${W.roofs.length === 1 ? '1 roof' : W.roofs.length + ' roofs'} on the map. Add or remove houses`, `Mapaa ${W.roofs.length} kwenye ramani. Ongeza au ondoa nyumba`) : L('Tap my roof on the map', 'Gusa paa langu kwenye ramani')}</button>`) + slider('roof') + slider('tank') : '') + (P.mode !== 'roof' ? slider('pond') + slider('landUse') + (W.place.uphill > 0 ? slider('uphill') : '') : '');
+    if (W.goal === 'harvest') return chips('mode', [['roof', L('From the roof', 'Kwenye paa')], ['land', L('From the land', 'Kwenye ardhi')], ['both', L('Both', 'Vyote')]], P.mode) + (P.mode !== 'land' ? slider('people') + (W.place.demo ? '' : `<button type="button" class="link" data-addroof>${(W.roofs || []).length ? L(`${W.roofs.length === 1 ? '1 roof' : W.roofs.length + ' roofs'} on the map. Add or remove houses`, `Mapaa ${W.roofs.length} kwenye ramani. Ongeza au ondoa nyumba`) : L('Tap my roof on the map', 'Gusa paa langu kwenye ramani')}</button>` + ((W.roofs || []).length ? `<button type="button" class="link" data-fixroof>${L('Fix the roof shape', 'Rekebisha umbo la paa')}</button>` : '')) + slider('roof') + slider('tank') : '') + (P.mode !== 'roof' ? slider('pond') + slider('landUse') + (W.place.uphill > 0 ? slider('uphill') : '') : '');
     if (W.goal === 'pond') return `<div class="lbl2">${L('What is the water for? Pick all that apply.', 'Maji ni ya nini? Chagua yote yanayohusika.')}</div><div class="chips">${USES().map(([k, t]) => `<button type="button" class="chip${P.uses[k] ? ' on' : ''}" aria-pressed="${!!P.uses[k]}" data-use="${k}"><b>${t}</b></button>`).join('')}</div>` + (P.uses.cattle ? slider('cattle') + slider('goats') : '') + (P.uses.garden ? slider('garden') : '') + (P.uses.people ? slider('people') : '') + (P.uses.other ? slider('other') : '') + `<div class="lbl2">${L('The pond', 'Bwawa')}</div>` + slider('area') + slider('depth') + slider('catch') + `<div class="lbl2">${L('Soil', 'Udongo')}</div>` + chips('soil', SOIL(), P.soil);
     return chips('crop', Object.entries(CROP()), P.crop) + slider('land') + `<div class="lbl2">${L('Soil', 'Udongo')}</div>` + chips('soil', SOIL(), P.soil);
   }
@@ -386,6 +427,7 @@
     root.querySelectorAll('[data-n]').forEach((el) => el.onchange = () => { const k = el.dataset.n, d = SL()[k], v = parseFloat(el.value.replace(/,/g, '')) / (d.k || 1); if (v >= 0) W.plan[k] = E.clamp(v, ...LIM()[k]); if (k === 'people' && W.goal === 'harvest') W.plan.use = W.plan.people * 0.05; el.value = showV(d, W.plan[k]); $('#s_' + k).value = toS(d, W.plan[k]); soon(); });
     root.querySelectorAll('[data-c]').forEach((el) => el.onclick = () => { const k = el.dataset.c; W.plan[k] = el.dataset.v; if (k === 'mode') setTimeout(() => { locate(true); calc(); }); if (k === 'mat') W.plan.cr = E.ROOF[el.dataset.v]; if (k === 'crop') W.plan.plant = null; redrawIn(); soon(); });
     root.querySelectorAll('[data-addroof]').forEach((el) => el.onclick = () => { if (!(W.roofs || []).length) { F.goStep(1); return showStart(); } W.adding = true; seeMap(); smartLayer(); F.hint(L('Tap a house to add it. Tap it again to remove it.', 'Gusa nyumba kuiongeza. Iguse tena kuiondoa.')); setTimeout(() => { F.hint(''); W.adding = false; smartLayer(); }, 25000); });
+    root.querySelectorAll('[data-fixroof]').forEach((el) => el.onclick = () => fixRoof(0));
     root.querySelectorAll('[data-use]').forEach((el) => el.onclick = () => { const u = W.plan.uses, k = el.dataset.use; u[k] = !u[k]; if (!Object.values(u).some(Boolean)) u[k] = true; if (k === 'cattle' && u.cattle && !(W.plan.cattle + W.plan.goats)) W.plan.cattle = 10; if (k !== 'fish' && k !== 'cattle' && u[k] && !(W.plan[k] > 0)) W.plan[k] = { garden: 200, people: 6, other: 0.5 }[k]; redrawIn(); soon(); }); // at least one use stays on
     const pr = $('#wPrice'); if (pr) pr.oninput = () => { W.plan.price = +pr.value.replace(/\D/g, '') || 0; soon(); }; const ln = $('#wLined'); if (ln) ln.onchange = () => { W.plan.lined = ln.checked; soon(); };
   }

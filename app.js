@@ -177,6 +177,7 @@ $('#q').addEventListener('input', () => {
 function hint(t) { const h = $('#hint'); h.textContent = t || ''; h.style.display = t ? 'block' : 'none'; }
 function setMode(m) {
   if (S.mode === 'walk' && m !== 'walk') stopWalk();
+  if (S.mode === 'fix' && m !== 'fix') window.FCW?.fixOff();
   S.mode = m; $('#pickBtn').classList.toggle('on', m === 'pick'); $('#drawBtn').classList.toggle('on', m === 'draw'); $('#walkBtn').classList.toggle('on', m === 'walk');
   map.getCanvas().style.cursor = m && m !== 'walk' ? 'crosshair' : '';
   $('#drawBar').hidden = !(m === 'draw' || m === 'walk'); $('#dbCorner').style.display = m === 'walk' ? '' : 'none';
@@ -268,6 +269,7 @@ map.on('click', (e) => {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   if (S.mode === 'pick') { setMode(null); setSite(ll, null, 'Chosen point'); window.FCW?.picked(); }
   else if (S.mode === 'roof') FCW.tapRoof(ll);
+  else if (S.mode === 'fix') FCW.fixTap(ll);
   else if (!S.mode) window.FCW?.tapMap(ll);
   else if (S.mode === 'draw') {
     if (S.drawPts.length > 2) { const p0 = map.project(S.drawPts[0]); if (Math.hypot(p0.x - e.point.x, p0.y - e.point.y) < 14) return finishDraw(); }
@@ -2718,7 +2720,7 @@ async function admDo(action, extra) {
 }
 
 /* ================= bridge for the home page and the water tools (water-ui.js) ================= */
-window.FC = { trT, acctChanged, hint, setMode, nearLL, clearSite, openPrices: () => { afterPay = null; openPro(); }, mayUse, needPlot, saveWork, workList, wireWork, openAccount, setSite, EXAMPLE, passPlan, tzs, S, $, esc, map, mapReady, goStep, openPro, openModal, isPro, grabMap, md, SB_URL, SB_KEY, UPTO, CN_TABLE, makeDomain, cellOf, toLL, centroid, getDEM, getVT, getOSM, osmLayers, rasterize, burnGrid, hydro, getUpstreamDEM, upstreamEntries, designStorms, ringArea,
+window.FC = { trT, acctChanged, hint, setMode, nearLL, clearSite, openPrices: () => { afterPay = null; openPro(); }, mayUse, needPlot, saveWork, workList, wireWork, openAccount, setSite, EXAMPLE, passPlan, tzs, S, $, esc, map, mapReady, goStep, openPro, openModal, isPro, grabMap, md, SB_URL, SB_KEY, UPTO, CN_TABLE, makeDomain, cellOf, toLL, centroid, distM, getDEM, getVT, getOSM, osmLayers, rasterize, burnGrid, hydro, getUpstreamDEM, upstreamEntries, designStorms, ringArea,
   top: () => { $('#panel').scrollTop = 0; },
   landSay: (a, b) => { $('#landSay').innerHTML = `<b>${esc(a)}</b> ${esc(b)}`; },
   // run the flood on this plot, then run it again with the rain water store
