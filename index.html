@@ -12,8 +12,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<title>FloodCheck TZ — will this land flood?</title>
-<meta name="description" content="Check if a plot of land in Dar es Salaam or anywhere in Tanzania will flood before you buy or build. Free hydrological model with live 3D flood simulation, KML/KMZ import and design advice.">
+<title>FloodCheck TZ: floods, rain harvest, fish ponds and farming</title>
+<meta name="description" content="Check if land in Tanzania floods, how much rain water you can harvest, if rain can fill a fish pond, and when to plant. Free flood check with live simulation.">
 <meta property="og:title" content="FloodCheck TZ — will this land flood?">
 <meta property="og:description" content="Free flood check for land buyers in Tanzania: live 3D flood simulation, risk verdict and building advice.">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
@@ -531,6 +531,7 @@ body.panel-hidden #panelEdge{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:0s!important}}
 </style>
+<link rel="stylesheet" href="water.css?v=2">
 </head>
 <body>
 <header class="shell">
@@ -538,7 +539,8 @@ body.panel-hidden #panelEdge{display:none}
   <div class="sp"></div>
   <label class="sr" for="lang">Language</label>
   <select id="lang" title="Language"><option value="en">English</option><option value="sw">Kiswahili</option></select>
-  <button class="hbtn" id="howBtn">How it works</button>
+  <button class="hbtn" id="homeBtn" type="button" data-notr><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 4h10v10H4zm14 0h10v10H18zM4 18h10v10H4zm14 0h10v10H18z"/></svg><span>All tools</span></button>
+  <button class="hbtn" id="howBtn" aria-label="How it works">How it works</button>
 </header>
 
 <div class="app">
@@ -547,11 +549,11 @@ body.panel-hidden #panelEdge{display:none}
 <aside id="panel">
   <div id="grip"><button id="sheetMap" type="button" aria-label="Show more map"><svg viewBox="0 0 32 32"><path d="M16 22 6 12l2-2 8 8 8-8 2 2z"/></svg>Map</button><div class="bar" id="gripBar" role="separator" aria-label="Drag to resize the panel" tabindex="0"></div><button id="panelHide" type="button" aria-label="Hide panel"><svg viewBox="0 0 32 32"><path d="M8 8l16 16M24 8 8 24" stroke="currentColor" stroke-width="3"/></svg>Hide</button></div>
   <nav class="stepper" id="stepper" aria-label="Steps">
-    <button data-step="1" class="on"><i>1</i>Land</button><button data-step="2"><i>2</i>Rain</button><button data-step="3"><i>3</i>Build</button><button data-step="4" disabled><i>4</i>Result</button>
+    <button data-step="1" class="on"><i>1</i>Land</button><button data-step="2" class="fonly"><i>2</i>Rain</button><button data-step="3" class="fonly"><i>3</i>Build</button><button data-step="4" class="fonly" disabled><i>4</i>Result</button><button data-step="5" class="wonly"><i>2</i>Plan</button>
   </nav>
 
   <section class="step on" id="tab-land" data-step="1">
-    <div class="say"><div class="av"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C12 9.5 7 14 7 20a9 9 0 0 0 18 0c0-6-5-10.5-9-17z"/></svg></div><div class="bub"><b>Hi, I’m Maji, your flood guide.</b> I’ll tell you if this land floods, and how to build safely. First, show me the land.</div></div>
+    <div class="say"><div class="av"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C12 9.5 7 14 7 20a9 9 0 0 0 18 0c0-6-5-10.5-9-17z"/></svg></div><div class="bub" id="landSay"><b>Hi, I’m Maji, your flood guide.</b> I’ll tell you if this land floods, and how to build safely. First, show me the land.</div></div>
     <div class="opts">
       <button class="opt" id="pickBtn"><svg viewBox="0 0 32 32"><path d="M16 2a10 10 0 0 0-10 10c0 7.5 10 18 10 18s10-10.5 10-18A10 10 0 0 0 16 2zm0 14a4 4 0 1 1 4-4 4 4 0 0 1-4 4z"/></svg><b>Tap it on the map</b><span>Quickest</span></button>
       <button class="opt" id="drawBtn"><svg viewBox="0 0 32 32"><path d="M6 8l14-4 8 12-10 12L4 22z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="6" cy="8" r="3"/><circle cx="20" cy="4" r="3"/><circle cx="28" cy="16" r="3"/><circle cx="18" cy="28" r="3"/><circle cx="4" cy="22" r="3"/></svg><b>Draw the boundary</b><span>Tap each corner</span></button>
@@ -561,9 +563,9 @@ body.panel-hidden #panelEdge{display:none}
     <input type="file" id="fileIn" accept=".kml,.kmz,.geojson,.json" hidden>
     <button class="link" id="gpsBtn">I’m on the land now: use my GPS</button>
     <div id="siteInfo" class="picked">No land chosen yet.</div>
-    <div class="nav"><button class="btn primary lg" id="next1" disabled>Next: the rain <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
-    <button class="opt wide" id="cmpOpen" type="button"><svg viewBox="0 0 32 32"><path d="M3 6h12v20H3zm14 0h12v20H17z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M5 20c3-2 5-2 8 0M19 18c3-3 5-3 8 0"/></svg><b>See real floods vs the model</b><span>Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts</span></button>
-    <p class="fine">Everything is free: the flood simulation, the full report and the AI engineer — <a href="#" id="sampleLink">see a sample</a>.</p>
+    <div class="nav"><button class="btn primary lg" id="next1" disabled>Next <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
+    <button class="opt wide fonly" id="cmpOpen" type="button"><svg viewBox="0 0 32 32"><path d="M3 6h12v20H3zm14 0h12v20H17z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M5 20c3-2 5-2 8 0M19 18c3-3 5-3 8 0"/></svg><b>See real floods vs the model</b><span>Satellite pictures of past Dar es Salaam floods, side by side with what FloodCheck predicts</span></button>
+    <p class="fine fonly">The flood check is free: the simulation, the full report and the AI engineer — <a href="#" id="sampleLink">see a sample</a>.</p>
     <p class="fine"><a href="#" id="proLink">FloodCheck Pro for agents, banks and developers</a> · <a href="#" id="verifyLink">Check a report ID</a></p>
   </section>
 
@@ -623,6 +625,11 @@ body.panel-hidden #panelEdge{display:none}
       <label class="check" style="margin-top:8px"><input type="checkbox" id="share" checked><span>Add my result to the community flood map (place and result only, no name)</span></label>
     </details>
     <div class="nav"><button class="btn ghost" data-back="2">Back</button><button class="btn go lg" id="runBtn" disabled>Check my land <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18 6l-1.43 1.39L24.15 15H4v2h20.15l-7.58 7.57L18 26l10-10L18 6z"/></svg></button></div>
+  </section>
+
+  <section class="step" id="tab-water" data-step="5" data-notr>
+    <div id="wBrand" class="printbrand"></div>
+    <div id="water"></div>
   </section>
 
   <section class="step" id="tab-result" data-step="4">
@@ -693,9 +700,10 @@ body.panel-hidden #panelEdge{display:none}
 <nav id="tabbar" aria-label="Sections">
   <button data-go="map"><svg viewBox="0 0 32 32"><path d="M16 2a10 10 0 0 0-10 10c0 7.5 10 18 10 18s10-10.5 10-18A10 10 0 0 0 16 2zm0 14a4 4 0 1 1 4-4 4 4 0 0 1-4 4z"/></svg>Map</button>
   <button data-go="1" class="on"><svg viewBox="0 0 32 32"><path d="M6 8l14-4 8 12-10 12L4 22z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></svg>Land</button>
-  <button data-go="2"><svg viewBox="0 0 32 32"><path d="M16 4c-4 7-9 11-9 16a9 9 0 0 0 18 0c0-5-5-9-9-16z"/></svg>Rain</button>
-  <button data-go="3"><svg viewBox="0 0 32 32"><path d="M16 4L3 14h3v14h8v-8h4v8h8V14h3z"/></svg>Build</button>
-  <button data-go="4"><svg viewBox="0 0 32 32"><path d="M6 4h16l4 4v20H6z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M10 14h12v2.5H10zm0 5h12v2.5H10zm0 5h8v2.5h-8z"/></svg>Result</button>
+  <button data-go="2" class="fonly"><svg viewBox="0 0 32 32"><path d="M16 4c-4 7-9 11-9 16a9 9 0 0 0 18 0c0-5-5-9-9-16z"/></svg>Rain</button>
+  <button data-go="3" class="fonly"><svg viewBox="0 0 32 32"><path d="M16 4L3 14h3v14h8v-8h4v8h8V14h3z"/></svg>Build</button>
+  <button data-go="4" class="fonly"><svg viewBox="0 0 32 32"><path d="M6 4h16l4 4v20H6z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M10 14h12v2.5H10zm0 5h12v2.5H10zm0 5h8v2.5h-8z"/></svg>Result</button>
+  <button data-go="5" class="wonly"><svg viewBox="0 0 32 32"><path d="M4 8h14v2.500H4zm18-3h2.500v9H22zM26 8h2v2.500h-2zM4 21h6v2.500H4zm8-3h2.500v9H12zm5 3h11v2.500H17z"/></svg>Plan</button>
 </nav>
 <img id="printmap" alt="Map of the flood simulation" style="display:none">
 
@@ -716,6 +724,8 @@ body.panel-hidden #panelEdge{display:none}
         <tr><td><b>Jangwani, all together</b></td><td><b>72%</b></td></tr>
         <tr><td>Kilosa, 29 Nov 2019 (big inland river)</td><td>45%</td></tr></table>
       <p class="helper">What made the difference: the whole river catchment upstream (240 km² for the Msimbazi), drains running full after a wet week, soaked ground, and Copernicus elevation. The model also shows water in places the radar saw dry; some of that is real (radar cannot see water between buildings or under trees) and some is the model being cautious. Use “Tune to this place” to fit the model to floods at your own area.</p>
+      <p><b>8. Rain harvest, fish pond and farm.</b> Daily rain and evaporation since 1991 (ERA5, or NASA satellite rain if it is down), with each month set to the CHELSA V2.1 rain map, which is corrected with GPCC rain gauges. Roof and ground runoff (SCS), pond losses (FAO) and crop water (FAO 56 and 33) are worked out day by day for every year. Yearly rain against real gauges: Dar es Salaam −7%, Mwanza −10%, Arusha +2%, Tabora −9%. Mountain areas such as Mbeya can be much further off.</p>
+      <p><b>9. A hotter future.</b> Five CMIP6 climate models (GFDL, IPSL, MPI, MRI, UKESM; high-emission path SSP3-7.0; from CHELSA) give the change in rain and heat for each month, 2041–2070 against 1981–2010. We put those changes on the same daily record and run it again. Evaporation rises 2% and big storms about 7% for each °C. We show the full range, because the models disagree on rain in East Africa. Heat damage to crops is not included.</p>
       <div class="note warn"><b>Limits.</b> SRTM elevation includes trees and roofs and can be a few metres off. Small culverts and blocked drains are not mapped. Treat results as a screening check: ask neighbours, look for water marks, and confirm with a registered engineer.</div>
     </div>
   </div>
@@ -774,7 +784,9 @@ body.panel-hidden #panelEdge{display:none}
   </div>
 </div>
 
-<script src="lang-sw.js?v=7"></script>
-<script src="app.js?v=8"></script>
+<script src="lang-sw.js?v=9"></script>
+<script src="water-engine.js?v=2"></script>
+<script src="app.js?v=10"></script>
+<script src="water-ui.js?v=2"></script>
 </body>
 </html>

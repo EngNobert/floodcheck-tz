@@ -413,13 +413,13 @@ function parseNpy(buf) {
   return new Float32Array(buf.slice(off)); // shape (2,256,256): heights, then mask (255 = valid)
 }
 async function copTiles(D, z, x0, x1, y0, y1) {
-  const r = await fetch(`${PC}/stac/v1/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ collections: ['cop-dem-glo-30'], bbox: [D.bbox.w, D.bbox.s, D.bbox.e, D.bbox.n], limit: 10 }) });
+  const r = await fetch(`${PC}/stac/v1/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(12000), body: JSON.stringify({ collections: ['cop-dem-glo-30'], bbox: [D.bbox.w, D.bbox.s, D.bbox.e, D.bbox.n], limit: 10 }) });
   if (!r.ok) throw new Error('cop search');
   const items = (await r.json()).features || []; if (!items.length) throw new Error('no cop');
   const tiles = {}, jobs = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
     const out = new Float32Array(65536).fill(NaN); tiles[x + ',' + y] = out;
-    for (const it of items) jobs.push(fetch(`${PC}/data/v1/collections/cop-dem-glo-30/items/${it.id}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x.npy?assets=data`).then((q) => q.ok ? q.arrayBuffer() : null).then((b) => {
+    for (const it of items) jobs.push(fetch(`${PC}/data/v1/collections/cop-dem-glo-30/items/${it.id}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x.npy?assets=data`, { signal: AbortSignal.timeout(20000) }).then((q) => q.ok ? q.arrayBuffer() : null).catch(() => null).then((b) => { // too slow or missing: SRTM is used instead
       if (!b) return; const f = parseNpy(b); for (let k = 0; k < 65536; k++) if (f[65536 + k] > 0) out[k] = f[k]; }));
   }
   await Promise.all(jobs);
@@ -567,6 +567,11 @@ function gumbel(maxima, T) {
   const K = -Math.sqrt(6) / Math.PI * (0.5772 + Math.log(Math.log(T / (T - 1))));
   return mu + K * sd;
 }
+function designStorms(maxima, lon, lat) { // 24 h rain for each storm size from the wettest day of each year
+  const P24 = {}, coastal = lon > 38.4 && lon < 40.6 && lat > -11 && lat < -4.5; // ERA5 smooths out coastal convective storms
+  for (const T of RP) P24[T] = Math.max(gumbel(maxima, T) * 1.3, coastal ? REGIONAL_P24[T] : 25); // 1.3: grid-to-point correction
+  return P24;
+}
 async function getRainClimate(lat, lon) {
   const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&start_date=1991-01-01&end_date=${UPTO}&daily=precipitation_sum&timezone=auto`;
   const r = await fetch(url); if (!r.ok) throw new Error('rain ' + r.status);
@@ -579,8 +584,7 @@ async function getRainClimate(lat, lon) {
     if (v > maxDay.v) maxDay = { v, d: t[i] };
   }
   const years = Object.keys(ann).length, maxima = Object.values(ann);
-  const P24 = {}; const coastal = lon > 38.4 && lon < 40.6 && lat > -11 && lat < -4.5; // ERA5 smooths out coastal convective storms
-  for (const T of RP) P24[T] = Math.max(gumbel(maxima, T) * 1.3, coastal ? REGIONAL_P24[T] : 25); // 1.3: grid-to-point correction
+  const P24 = designStorms(maxima, lon, lat), coastal = lon > 38.4 && lon < 40.6 && lat > -11 && lat < -4.5;
   return { P24, monthly: mon.map((v) => v / years), monMax: mm.map((o) => Object.values(o).map((v) => v * 1.3)), maxDay, years, source: `ERA5 1991–${UPTO.slice(0, 4)} (Open-Meteo), Gumbel fit ×1.3` + (coastal ? ', not below coastal Tanzania design values' : '') };
 }
 async function getForecast(lat, lon) {
@@ -1297,6 +1301,7 @@ function mitigationHTML(r) {
     ${opt('mWall', 'Wall or earth bund around the plot', [[0, 'No wall'], [0.6, '60 cm wall'], [1.2, '1.2 m wall']])}
     <label class="chk"><input type="checkbox" id="mDrain"> Drain or culvert from the plot to the nearest stream</label>
     <label class="chk"><input type="checkbox" id="mPond"> Water-holding pond beside the plot</label>
+    ${opt('mStore', 'Rain water store dug on the plot', [[0, 'None'], [50, '50 m³'], [200, '200 m³'], [500, '500 m³'], [1500, '1,500 m³'], [5000, '5,000 m³'], ...(S.storeAsk && ![50, 200, 500, 1500, 5000].includes(S.storeAsk) ? [[S.storeAsk, `${S.storeAsk.toLocaleString('en-US')} m³ (your plan)`]] : [])])}
     ${opt('mFloor', 'House floor (plinth) above the ground', [[0.3, '30 cm'], [0.6, '60 cm'], [0.9, '90 cm'], [1.2, '1.2 m'], [1.8, '1.8 m (on columns)']])}
     <div class="row" style="margin-top:12px"><button class="btn primary" id="mRun">Test these measures</button></div>
     <div id="mOut">${m ? mitOutHTML(r, m) : ''}</div>
@@ -1311,6 +1316,7 @@ function mitOutHTML(r, m) {
   if (m.fill) todo.push(`Fill the plot by ${fmt(m.fill, 1)} m with compacted murram in 15 cm layers; keep the slope away from the house.`);
   if (m.wall) todo.push(`Build the ${fmt(m.wall, 1)} m wall on a reinforced footing, with a flap valve at the drain outlet so water inside can leave.`);
   if (m.drain) todo.push('Dig a lined drain (at least 60 × 60 cm) or lay a 600 mm culvert from the low corner to the stream; ask the Mtaa office first, it crosses other land.');
+  if (m.store) todo.push(`Dig a store of ${m.store.toLocaleString('en-US')} m³ at the lowest place on the plot and keep it empty before the big rains. Figures are for the rest of the plot, outside the store.`);
   if (m.pond) todo.push('Dig the pond about 1.5 m deep on the low side; fence it for children and empty it after the rains.');
   todo.push(dryFloor ? `Floor at ${fmt(fl, 1)} m stays above the 1-in-100-year water (${fmt(water100, 2)} m) with 30 cm to spare.` : `Floor at ${fmt(fl, 1)} m is <b>not enough</b>: raise it to at least ${fmt(Math.ceil((water100 + 0.3) * 10) / 10, 1)} m.`);
   return `<table class="dt" style="margin-top:12px"><thead><tr><th></th><th class="n">Before</th><th class="n">With measures</th></tr></thead><tbody>
@@ -1330,7 +1336,7 @@ function wireMitigation(r) {
   wireShow();
   run.onclick = async () => {
     const M = S.mit, N = M.N, C = N * N, z = M.common.z.slice(), drn = M.common.drain.slice();
-    const fill = +$('#mFill').value, wall = +$('#mWall').value, dr = $('#mDrain').checked, pond = $('#mPond').checked, floor = +$('#mFloor').value;
+    const fill = +$('#mFill').value, wall = +$('#mWall').value, dr = $('#mDrain').checked, pond = $('#mPond').checked, floor = +$('#mFloor').value, store = +$('#mStore').value; let dry = M.plotIdx;
     const nb = (c) => { const i = c % N, j = (c / N) | 0; return [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < N && b < N).map(([a, b]) => b * N + a); };
     for (const c of M.plotIdx) z[c] += fill;
     if (wall) for (const c of M.plotIdx) if (nb(c).some((q) => !M.plotMask[q])) z[c] += wall;
@@ -1338,6 +1344,10 @@ function wireMitigation(r) {
       let c = M.plotIdx.reduce((a, q) => z[q] < z[a] ? q : a, M.plotIdx[0]), prev = z[c] - 0.8, k = 0;
       if (wall) z[c] -= wall; // outlet through the wall (flap valve)
       while (c >= 0 && k++ < 120) { const t = Math.min(z[c] - 0.8, prev - 0.002 * M.D.dx); z[c] = t; prev = t; drn[c] = 1; if (M.drain[c] && !M.plotMask[c]) break; c = M.rcv[c]; }
+    }
+    if (store) { // a pit of this volume in the lowest cells of the plot, at most 2.5 m deep; the pit itself is not counted as flooded ground
+      const a = M.D.dx * M.D.dx, k = Math.max(1, Math.min(Math.ceil(M.plotIdx.length / 2), Math.ceil(store / a / 2))), pit = [...M.plotIdx].sort((p, q) => z[p] - z[q]).slice(0, k), d = Math.min(2.5, store / a / k);
+      for (const c of pit) z[c] -= d; const ps = new Set(pit); if (M.plotIdx.length > k) dry = M.plotIdx.filter((c) => !ps.has(c));
     }
     if (pond) { // lowest cells in a 3-cell ring outside the plot, dug 1.5 m
       const ring = new Set(); for (const c of M.plotIdx) for (const q of nb(c)) if (!M.plotMask[q]) { ring.add(q); for (const w of nb(q)) if (!M.plotMask[w]) ring.add(w); }
@@ -1352,14 +1362,14 @@ function wireMitigation(r) {
         frames.push({ t: m.t, h: m.h, u: m.u, v: m.v, ever: ever.slice() });
       }, (m) => { run.textContent = `Running the flood again… ${Math.round(100 * m.t / m.T)}%`; });
       const pct = (a, q) => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(q * (s.length - 1))] || 0; };
-      const p90 = pct(M.plotIdx.map((c) => out.maxh[c]), 0.9), hours = pct(M.plotIdx.map((c) => out.wet[c]), 0.9) / 3600;
+      const p90 = pct(dry.map((c) => out.maxh[c]), 0.9), hours = pct(dry.map((c) => out.wet[c]), 0.9) / 3600;
       // neighbours: cells within 100 m of the plot, outside it, not solid
       const ci = M.plotIdx.map((c) => c % N), cj = M.plotIdx.map((c) => (c / N) | 0), mi = (Math.min(...ci) + Math.max(...ci)) / 2, mj = (Math.min(...cj) + Math.max(...cj)) / 2, rr = 100 / M.D.dx;
       let sB = 0, sA = 0, n = 0;
       for (let j = Math.max(0, Math.floor(mj - rr)); j <= Math.min(N - 1, Math.ceil(mj + rr)); j++) for (let i = Math.max(0, Math.floor(mi - rr)); i <= Math.min(N - 1, Math.ceil(mi + rr)); i++) {
         const c = j * N + i; if (M.plotMask[c] || M.solid[c] || (i - mi) ** 2 + (j - mj) ** 2 > rr * rr) continue; sB += M.before.maxh[c]; sA += out.maxh[c]; n++;
       }
-      S.mitRes = { p90, hours, fill, wall, drain: dr, pond, floor, frames, ringBefore: n ? sB / n : 0, neigh: n ? (sA - sB) / n : 0 };
+      S.mitRes = { p90, hours, fill, wall, drain: dr, pond, store, floor, frames, ringBefore: n ? sB / n : 0, neigh: n ? (sA - sB) / n : 0 };
       $('#mOut').innerHTML = mitOutHTML(r, S.mitRes); wireShow(); show(frames);
     } catch (e) { $('#mOut').innerHTML = `<div class="note err">Could not run: ${esc(e.message)}</div>`; }
     run.disabled = false; run.textContent = 'Test these measures';
@@ -1432,7 +1442,8 @@ function renderResults(r, opts = {}) {
     <table class="dt" style="margin-top:8px"><thead><tr><th>Storm</th><th class="n">Rain 24 h</th><th class="n">Water</th><th class="n">Hours</th></tr></thead><tbody>
     ${r.scan.map((s) => `<tr><td>1 in ${s.T} yrs</td><td class="n">${fmt(s.P24, 0)} mm</td><td class="n">${fmt(s.p90, 2)} m</td><td class="n">${fmt(s.hours, 1)}</td></tr>`).join('')}
     </tbody></table>
-    <div class="helper">Rain: ${esc(r.clim.source)}. ${r.clim.maxDay ? `Wettest day on record here: ${fmt(r.clim.maxDay.v, 0)} mm on ${esc(r.clim.maxDay.d)}.` : ''} ${r.mainInflow ? `River inflow from upstream up to ${fmt(r.mainInflow.peak, 0)} m³/s (GloFAS).` : ''}</div>
+    <div class="helper">Rain: ${esc(r.clim.source)}. ${r.clim.maxDay ? `Wettest day on record here: ${fmt(r.clim.maxDay.v, 0)} mm on ${esc(r.clim.maxDay.d)}.` : ''} ${r.mainInflow?.peak > 0 ? `River inflow from upstream up to ${fmt(r.mainInflow.peak, 0)} m³/s (GloFAS).` : ''}</div>
+    <div class="note warn" id="hotNote" data-notr hidden></div>
   </div>
   <div class="sec">
     <div class="eyebrow">Hour by hour</div>
@@ -1462,6 +1473,7 @@ function renderResults(r, opts = {}) {
       <button class="btn ghost sm" id="shareBtn">Copy link to this place</button>
       <button class="btn ghost sm" id="vidBtn">Make 3D video</button>
     </div>
+    <button class="opt wide" id="toHarvest" type="button"><b>Turn this rain into stored water</b><span id="rainNo" data-notr hidden></span><span>See how much you can harvest here, and how much flooding it takes away</span></button>
     <div id="proSlot"></div>
     <div class="helper" style="margin-top:12px">Model: ${r.D.N}×${r.D.N} cells of ${fmt(r.D.dx, 0)} m over ${fmt(r.D.dx * r.D.N / 1000, 1)} km, ${r.osmCount} OSM features, ${fmt(r.secs, 0)} s. Screening estimate only.</div>
   </div>`}`;
@@ -1471,8 +1483,10 @@ function renderResults(r, opts = {}) {
   if (!opts.sample) maji(`<b>${sw ? lv[2] : lv[1]}.</b> ${r.level === 'low' ? 'Good news: the water mostly stays away from this plot.' : r.level === 'moderate' ? 'It can get wet here. You can build, with care.' : 'This plot takes water in big storms. Think carefully before you buy.'} Press <b>Play</b> on the map to watch the storm hour by hour. Below I explain why, and how to protect it.`);
   $('#results').innerHTML = verdict + full;
   $('#vidBtn') && ($('#vidBtn').onclick = makeVideo);
+  $('#toHarvest') && ($('#toHarvest').onclick = () => window.FCW?.start('harvest'));
   wireValidate(r); wireMitigation(r);
   $('#aiAdd') && ($('#aiAdd').onclick = () => { S.extraBld = [...(S.extraBld || []), ...S.aiBld.map((a) => ({ rings: a.rings, h: 4, ai: true }))]; S.aiBld = []; showAiBld(); runAssessment(); });
+  if (!opts.sample) { hotStorms(r); rainWorth(); }
   $('#aiNo') && ($('#aiNo').onclick = () => { S.aiBld = []; showAiBld(); renderResults(S.result); });
   S.aiHist = [];
   $('#aiBtn').onclick = askAI;
@@ -1574,6 +1588,22 @@ $('#playBtn').onclick = () => {
   playTimer = requestAnimationFrame(tick);
 };
 
+/* ================= a hotter future ================= */
+async function hotStorms(r) { // how much more often today's big storms may come about 2050 (rain-storm rule: 7% more per °C)
+  const el = $('#hotNote'); if (!el || !window.FCW?.future || !r.clim?.P24 || !S.site) return;
+  const f = await FCW.future(S.site[1], S.site[0]).catch(() => null), E = window.FCE; if (!f || !el.isConnected) return;
+  const warm = E.mean(f.map((x) => E.mean(x.warm))) - E.DONE, k = (1 + E.STORM_PER_C) ** warm, T = Math.round(E.oftener(r.clim.P24, 100, k) / 5) * 5; r.hot = { hotter_by_c: +warm.toFixed(1), storms_heavier_percent: Math.round((k - 1) * 100), todays_1_in_100_storm_becomes_1_in: T };
+  el.innerHTML = S.lang === 'sw' ? `<b>Hali ya hewa ikibadilika:</b> kufikia kama 2050 mvua kubwa zinaweza kuwa nzito zaidi kwa ${r.hot.storms_heavier_percent}%. Mvua inayokuja mara 1 kwa miaka 100 sasa inaweza kuja kila miaka ${T} hivi.${r.freqT ? ' Jenga juu zaidi kidogo.' : ''}` : `<b>When the climate changes:</b> by about 2050 big storms may be ${r.hot.storms_heavier_percent}% heavier. Today's 1-in-100-year storm may come about every ${T} years.${r.freqT ? ' Build a little higher.' : ''}`;
+  el.hidden = false;
+}
+
+async function rainWorth() { // one true number for this very place, free: what a roof here can catch
+  const el = $('#rainNo'); if (!el || !window.FCW?.yearRain || !S.site) return;
+  const mm = await FCW.yearRain(S.site[1], S.site[0]).catch(() => null); if (!mm || !el.isConnected) return;
+  const n = (Math.round(mm * 0.07) * 1000).toLocaleString('en-US'); el.hidden = false; // 100 m2 of iron sheets, 70% caught after the first dirty water of each rain: same as the full simulation gives
+  el.innerHTML = S.lang === 'sw' ? `<b style="display:inline">Paa la 100 m² hapa linaweza kukusanya kama lita ${n} kwa mwaka.</b>` : `<b style="display:inline">A 100 m² roof here can catch about ${n} L a year.</b>`;
+}
+
 /* ================= AI advisor ================= */
 function siteSummary(r) {
   return {
@@ -1583,7 +1613,7 @@ function siteSummary(r) {
     water_by_storm: r.scan.map((s) => ({ storm: `1 in ${s.T} yrs`, rain_24h_mm: Math.round(s.P24), depth_m: +s.p90.toFixed(2) })),
     design_flood_depth_m: +r.designDepth.toFixed(2), height_above_nearest_stream_m: +r.handPlot.toFixed(1), ground_elevation_m: Math.round(r.elev), low_spot_depth_m: +r.depPlot.toFixed(2), distance_to_stream_m: isFinite(r.dStream) ? Math.round(r.dStream) : null,
     community_reports_within_400m: r.nearRep.map((x) => ({ depth: x.depth_level, year: x.year })), soil: $('#soil').selectedOptions[0].text, drains: $('#drains').selectedOptions[0].text,
-    reasons: r.why, suggested_floor_height_m: designAdvice(r, $('#btype').value).floor,
+    reasons: r.why, suggested_floor_height_m: designAdvice(r, $('#btype').value).floor, climate_about_2050: r.hot,
   };
 }
 function md(t) {
@@ -1818,7 +1848,7 @@ async function proRefresh() {
   // a renewed plan starts without branding: put the saved company details back
   const br = JSON.parse(localStorage.getItem('fc-pro-brand') || 'null');
   if (isPro() && br && !S.pro.brand_name && !S.pro.brand_logo) { try { S.pro = await payApi('brand', { token: S.proKey.token, ...br }); } catch {} }
-  if (was !== isPro()) { proSlot(); if (isPro() && S.result) proSavePlot(S.result); }
+  if (was !== isPro()) { window.FCW?.onPro(); proSlot(); if (isPro() && S.result) proSavePlot(S.result); }
   return S.pro;
 }
 function proSaveKey(k) { S.proKey = k; localStorage.setItem('fc-pro', JSON.stringify(k)); }
@@ -1887,8 +1917,12 @@ function drawPro() {
   if (S.proKey && S.pro?.status === 'pending') return proWait();
   const st = S.pro;
   $('#proBody').innerHTML = `
-    <p class="lead">For estate agents, surveyors, engineers, developers, banks and insurers. Flood checks stay free for everyone. Pro adds what professionals need.</p>
+    <p class="lead">Flood checks stay free for everyone. Pro adds the water tools and what professionals need.</p>
     <ul class="reasons">
+      <li><b>Harvest rain water</b>: litres a year, the right tank and pond, and how much flood water you hold back</li>
+      <li><b>Fish pond</b>: water level month by month, when to fill it and how many fish</li>
+      <li><b>Farming and rain</b>: best planting dates, risk of a bad year and water to save the crop</li>
+      <li><b>AI help</b> in every tool, on your own land</li>
       <li><b>Your logo and company name</b> on every PDF report</li>
       <li><b>A report ID</b> on every report. Banks, buyers and lawyers check it on this site to see if the numbers were changed after the report was made.</li>
       <li><b>Download the data</b> (CSV) for your own reports and drawings</li>
@@ -1904,7 +1938,7 @@ function drawPro() {
   document.querySelectorAll('#proBody .plan').forEach((b) => b.onclick = () => proPayForm(b.dataset.plan));
   $('#proUse').onclick = async () => {
     const t = $('#proCode').value.trim();
-    try { const v = await payApi('status', { token: t }); proSaveKey({ token: t, ref: v.ref, plan: v.plan, amount: v.amount_tzs }); S.pro = v; proSlot(); drawPro(); }
+    try { const v = await payApi('status', { token: t }); proSaveKey({ token: t, ref: v.ref, plan: v.plan, amount: v.amount_tzs }); S.pro = v; window.FCW?.onPro(); proSlot(); drawPro(); }
     catch (e) { $('#proMsg2').innerHTML = `<div class="note err">${esc(/Unknown token|No access token/.test(e.message) ? 'This code is not valid.' : e.message)}</div>`; }
   };
 }
@@ -2283,7 +2317,7 @@ function goStep(n, force) {
 }
 document.querySelectorAll('#stepper button').forEach((b) => b.onclick = () => goStep(+b.dataset.step));
 document.querySelectorAll('[data-back]').forEach((b) => b.onclick = () => goStep(+b.dataset.back));
-$('#next1').onclick = () => goStep(2);
+$('#next1').onclick = () => { if (!window.FCW?.next()) goStep(2); };
 $('#next2').onclick = () => goStep(3);
 // turn hidden selects into big tap cards; option text "Title|small line"
 function chipify(sel) {
@@ -2346,7 +2380,7 @@ document.querySelectorAll('#tabbar button').forEach((b) => b.onclick = () => {
 $('#sampleLink').onclick = (e) => { e.preventDefault(); openSample(); };
 $('#proLink').onclick = (e) => { e.preventDefault(); openPro(); };
 $('#verifyLink').onclick = (e) => { e.preventDefault(); openVerify(''); };
-$('#lang').onchange = () => { S.lang = $('#lang').value; localStorage.setItem('fc-lang', S.lang); if (S.result) renderResults(S.result); window.FCSW && FCSW.setSw(S.lang === 'sw'); };
+$('#lang').onchange = () => { S.lang = $('#lang').value; localStorage.setItem('fc-lang', S.lang); if (S.result) renderResults(S.result); window.FCSW && FCSW.setSw(S.lang === 'sw'); window.FCW?.relang(); };
 if (localStorage.getItem('fc-lang') === 'sw' || (!localStorage.getItem('fc-lang') && /^sw/i.test(navigator.language || ''))) { $('#lang').value = 'sw'; S.lang = 'sw'; window.FCSW && FCSW.setSw(true); }
 function readHash() {
   const h = location.hash;
@@ -2573,5 +2607,11 @@ async function admDo(action, extra) {
   catch (e) { const m = $('#admMsg'); if (m) m.innerHTML = `<div class="note err">${esc(e.message)}</div>`; else alert(e.message); }
 }
 
+/* ================= bridge for the home page and the water tools (water-ui.js) ================= */
+window.FC = { S, $, esc, map, mapReady, goStep, openPro, openModal, isPro, grabMap, md, SB_URL, SB_KEY, UPTO, CN_TABLE, makeDomain, cellOf, toLL, centroid, getDEM, getVT, getOSM, osmLayers, rasterize, burnGrid, hydro, getUpstreamDEM, upstreamEntries, designStorms, ringArea,
+  top: () => { $('#panel').scrollTop = 0; },
+  landSay: (a, b) => { $('#landSay').innerHTML = `<b>${esc(a)}</b> ${esc(b)}`; },
+  // run the flood on this plot, then run it again with the rain water store
+  testStorage: async (m3) => { S.storeAsk = Math.max(5, Math.round(m3)); $('#storm').value = '10'; $('#storm').dispatchEvent(new Event('change')); await runAssessment().catch((e) => { setBusy(false); throw e; }); $('#mStore').value = String(S.storeAsk); $('#mStore').scrollIntoView({ block: 'center' }); $('#mRun').click(); } };
 readHash();
 })();

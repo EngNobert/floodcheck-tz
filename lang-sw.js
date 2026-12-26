@@ -4,6 +4,23 @@
    {a} the next number without a minus sign, {1}..{9} a number by position, {m} the next month. */
 (function () {
   const W = {
+    // ---------- water tools ----------
+    "Plan": "Mpango",
+    "Next": "Endelea",
+    "Flood checks stay free for everyone. Pro adds the water tools and what professionals need.": "Ukaguzi wa mafuriko unabaki bure kwa wote. Pro inaongeza zana za maji na mahitaji ya wataalamu.",
+    "Harvest rain water": "Kuvuna maji ya mvua",
+    ": litres a year, the right tank and pond, and how much flood water you hold back": ": lita kwa mwaka, tanki na bwawa sahihi, na mafuriko unayoyapunguza",
+    "Fish pond": "Bwawa la samaki",
+    ": water level month by month, when to fill it and how many fish": ": kina cha maji kila mwezi, lini ujaze na samaki wangapi",
+    "Farming and rain": "Kilimo na mvua",
+    ": best planting dates, risk of a bad year and water to save the crop": ": tarehe bora za kupanda, hatari ya mwaka mbaya na maji ya kuokoa mazao",
+    "AI help": "Msaada wa AI",
+    "in every tool, on your own land": "kwenye kila zana, kwa ardhi yako",
+    "Rain water store dug on the plot": "Hifadhi ya maji ya mvua ndani ya kiwanja",
+    "None": "Hakuna",
+    "Turn this rain into stored water": "Geuza mvua hii kuwa akiba ya maji",
+    "See how much you can harvest here, and how much flooding it takes away": "Ona unaweza kuvuna kiasi gani hapa, na mafuriko yanapungua kiasi gani",
+    "The flood check is free: the simulation, the full report and the AI engineer —": "Ukaguzi wa mafuriko ni bure: majaribio ya mafuriko, ripoti kamili na mhandisi wa AI —",
     // ---------- FloodCheck Pro ----------
     "FloodCheck Pro for agents, banks and developers": "FloodCheck Pro kwa madalali, benki na wajenzi",
     "Check a report ID": "Kagua namba ya ripoti",
