@@ -14,7 +14,7 @@ export async function accountOf(db: any, session: unknown) {
   const s = String(session ?? ""); if (s.length < 30 || s.length > 80) return null;
   const { data: ses } = await db.from("floodcheck_sessions").select("account_id,expires_at").eq("token_hash", await sha(s)).maybeSingle();
   if (!ses || Date.parse(ses.expires_at) <= Date.now()) return null;
-  const { data: a } = await db.from("floodcheck_accounts").select("id,phone,email,name,free,brand_name,brand_contact,brand_logo").eq("id", ses.account_id).maybeSingle();
+  const { data: a } = await db.from("floodcheck_accounts").select("id,phone,email,reset_email,name,free,brand_name,brand_contact,brand_logo").eq("id", ses.account_id).maybeSingle();
   return a ?? null;
 }
 // pro = the Pro plan that ends last (or free access given by the owner); passes = running one-plot passes

@@ -44,13 +44,27 @@ async function takeTry(db: any, a: any) {
   const { data } = await db.from("floodcheck_accounts").update({ fails: n, locked_until: n >= 8 ? new Date(Date.now() + 15 * 60e3).toISOString() : null }).eq("id", a.id).eq("fails", a.fails).select("id").maybeSingle();
   return !!data;
 }
-const LOCKED = "Too many tries. Wait 15 minutes and try again.", WRONG = "Wrong phone number or password.";
+const goodMail = (v: unknown) => { const m = String(v ?? "").trim().toLowerCase(); return m.length <= 120 && /^[^\s@<>"',;:()]+@[^\s@<>"',;:()]+\.[a-z]{2,}$/.test(m) ? m : ""; };
+// a customer, by phone number or by the email they gave
+async function find(db: any, id: unknown) {
+  const s = String(id ?? ""), mail = s.includes("@"), v = mail ? goodMail(s) : normPhone(s); if (!v) return null;
+  const { data } = await db.from("floodcheck_accounts").select("*").eq(mail ? "reset_email" : "phone", v).maybeSingle(); return data ?? null;
+}
+async function sendCode(db: any, to: string, code: string, sw: boolean) { // from the company Gmail kept in the vault
+  const { data } = await db.rpc("kana_mail_creds"), c = Array.isArray(data) ? data[0] : data; if (!c?.gmail_user || !c?.gmail_pass) throw new Error("email sender not set");
+  const { default: nodemailer } = await import("npm:nodemailer@6.9.16"); // loaded only when a code is sent, so opening the site stays fast
+  const t = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: c.gmail_user, pass: String(c.gmail_pass).replace(/\s+/g, "") } });
+  const text = sw ? "Andika namba hii kwenye FloodCheck, kisha chagua nenosiri jipya. Inafanya kazi kwa dakika 15. Usimpe mtu yeyote. Kama hukuiomba, puuza barua hii." : "Type this code in FloodCheck, then choose a new password. It works for 15 minutes. Never give it to anyone. If you did not ask for it, ignore this email.";
+  await t.sendMail({ from: `"FloodCheck" <${c.gmail_user}>`, to, subject: (sw ? "Namba ya FloodCheck: " : "FloodCheck code: ") + code, text: code + "\n\n" + text,
+    html: `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:16px;color:#161616;max-width:480px"><p style="color:#0B3C7A;font-weight:600">FloodCheck</p><p style="font-size:34px;letter-spacing:4px;font-weight:600;color:#0B3C7A;margin:16px 0">${code}</p><p>${text}</p></div>` });
+}
+const LOCKED = "Too many tries. Wait 15 minutes and try again.", WRONG = "Wrong phone number, email or password.";
 
 /* ---------- what the browser may see ---------- */
 async function view(db: any, a: any) {
   const w = await paid(db, a), unused = w.passes.filter((p) => (p.reports_left ?? 0) > 0), p = w.pro;
   const wait = w.all.find((x) => x.status === "pending" && x.created_at > hours(48)), last = w.all.find((x) => x.approved_at);
-  return { name: a.name, phone: a.phone ?? null, email: a.email ?? null, free: !!a.free, pro: !!p, until: p?.expires_at ?? null,
+  return { name: a.name, phone: a.phone ?? null, email: a.email ?? null, reset_email: a.reset_email ?? null, free: !!a.free, pro: !!p, until: p?.expires_at ?? null,
     plots: w.passes.flatMap((x) => (x.unlocked_plots ?? []).map((k: string) => ({ plot: k, until: x.expires_at }))), open: unused.length, open_until: unused.map((x) => x.expires_at).sort()[0] ?? null,
     pending: wait ? { ref: wait.ref, plan: wait.plan, amount_tzs: wait.amount_tzs, checking: !!wait.hold_reason } : null,
     ended: !p && !w.passes.length && last ? last.plan : null, brand_name: p ? a.brand_name ?? "" : "", brand_contact: p ? a.brand_contact ?? "" : "", brand_logo: p ? a.brand_logo ?? "" : "" };
@@ -88,43 +102,75 @@ Deno.serve(async (req) => {
   /* ---------- sign up, log in, forgotten password ---------- */
   if (act === "login" && String(b.phone ?? "").includes("@")) { // makers: checked by Supabase Auth, and only for accounts set up on the server
     const { data: a } = await db.from("floodcheck_accounts").select("*").eq("email", String(b.phone).trim().toLowerCase().slice(0, 120)).maybeSingle();
-    if (!a?.user_id) return json({ error: WRONG }, 401);
+    if (a?.user_id) {
     if (!await takeTry(db, a)) return json({ error: LOCKED }, 429);
     const auth = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } }); // its own client, so the other one keeps its rights
     const { data: ok } = await auth.auth.signInWithPassword({ email: a.email, password: String(b.password ?? "").slice(0, 100) });
     if (ok?.user?.id !== a.user_id || !ok.user.email_confirmed_at) return json({ error: WRONG }, 401);
     await db.from("floodcheck_accounts").update({ fails: 0, locked_until: null, last_seen_at: new Date().toISOString() }).eq("id", a.id);
     return json({ session: await newSession(db, a.id), ...await view(db, a) });
+    }
   }
-  if (act === "signup" || act === "login" || act === "reset") {
-    const phone = normPhone(b.phone ?? "");
-    if (!phone) return json({ error: "Phone number must be a Tanzanian mobile number, e.g. 0712 345 678." }, 400);
-    if (act !== "login" && !goodPass(b.password)) return json({ error: "Use a password of at least 6 letters or numbers." }, 400);
-    const { data: a } = await db.from("floodcheck_accounts").select("*").eq("phone", phone).maybeSingle();
+  if (act === "signup" || act === "login") {
+    const byMail = act === "login" && String(b.phone ?? "").includes("@"), phone = byMail ? null : normPhone(b.phone ?? "");
+    if (!byMail && !phone) return json({ error: "Phone number must be a Tanzanian mobile number, e.g. 0712 345 678." }, 400);
+    const a = await find(db, b.phone);
     if (act === "signup") {
-      const name = txt(b.name, 80);
+      const name = txt(b.name, 80), mail = String(b.email ?? "").trim() ? goodMail(b.email) : null;
+      if (!goodPass(b.password)) return json({ error: "Use a password of at least 6 letters or numbers." }, 400);
       if (!/[a-z]{2,}.*\s+.*[a-z]{2,}/i.test(name)) return json({ error: "Write your full name (two names) exactly as on your mobile money account." }, 400);
+      if (mail === "") return json({ error: "Check your email address." }, 400);
       if (a) return json({ error: "This number already has an account. Log in with its password." }, 409);
       const { count } = await db.from("floodcheck_accounts").select("id", { count: "exact", head: true }).eq("ip_hash", ipHash).gte("created_at", hours(1));
       if ((count ?? 0) >= 10) return json({ error: "Too many requests. Wait an hour or contact us." }, 429);
+      if (mail && await find(db, mail)) return json({ error: "This email already has an account. Log in with its password." }, 409);
       const salt = rand(24, TOKEN_ABC);
-      const { data: made, error } = await db.from("floodcheck_accounts").insert({ phone, name, pass_salt: salt, pass_hash: await passHash(b.password, salt), ip_hash: ipHash }).select("*").maybeSingle();
+      const { data: made, error } = await db.from("floodcheck_accounts").insert({ phone, name, reset_email: mail, pass_salt: salt, pass_hash: await passHash(b.password, salt), ip_hash: ipHash }).select("*").maybeSingle();
       if (error || !made) return json({ error: "Could not save. Try again." }, 500);
       return json({ session: await newSession(db, made.id), ...await view(db, made) });
     }
-    if (!a) { await passHash(String(b.password ?? "").slice(0, 100), "x"); return json({ error: act === "login" ? WRONG : "This does not match a payment on this number." }, 401); }
+    if (!a?.pass_hash) { await passHash(String(b.password ?? "").slice(0, 100), "x"); return json({ error: WRONG }, 401); }
     if (!await takeTry(db, a)) return json({ error: LOCKED }, 429);
-    if (act === "login") {
-      if (!same(await passHash(String(b.password ?? "").slice(0, 100), a.pass_salt), a.pass_hash)) return json({ error: WRONG }, 401);
-      await db.from("floodcheck_accounts").update({ fails: 0, locked_until: null, last_seen_at: new Date().toISOString() }).eq("id", a.id);
-    } else { // the transaction ID is in the payer's own mobile money SMS
-      const txn = String(b.txn ?? "").toUpperCase().replace(/[^A-Z0-9.]/g, "").replace(/\.$/, "");
-      const { data: pays } = await db.from("floodcheck_payments").select("sms_id").eq("account_id", a.id).eq("status", "approved");
-      const ids = (pays ?? []).map((x: any) => x.sms_id).filter(Boolean);
-      const { data: sms } = ids.length && txn.length >= 8 ? await db.from("floodcheck_sms").select("txn_id").in("id", ids) : { data: [] };
-      if (!(sms ?? []).some((x: any) => x.txn_id && same(String(x.txn_id).toUpperCase(), txn))) return json({ error: "This does not match a payment on this number." }, 401);
-      await setPass(db, a.id, b.password);
+    if (!same(await passHash(String(b.password ?? "").slice(0, 100), a.pass_salt), a.pass_hash)) return json({ error: WRONG }, 401);
+    await db.from("floodcheck_accounts").update({ fails: 0, locked_until: null, last_seen_at: new Date().toISOString() }).eq("id", a.id);
+    return json({ session: await newSession(db, a.id), ...await view(db, a) });
+  }
+  if (act === "forgot" || act === "reset") { // a 6-digit code to the person's own email, then a new password
+    const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, id = String(b.phone ?? "");
+    if (id.includes("@") ? !goodMail(id) : !normPhone(id)) return json({ error: "Type your phone number or email." }, 400);
+    const a = await find(db, id);
+    if (act === "forgot") {
+      const { data: day } = await db.from("floodcheck_resets").select("account_id,created_at,ip_hash").gte("created_at", hours(24)), rows: any[] = day ?? [];
+      if (rows.length >= 200 || rows.filter((r) => r.ip_hash === ipHash && r.created_at > hours(1)).length >= 10) return json({ error: "Too many requests. Wait an hour or contact us." }, 429);
+      if (!a && id.includes("@")) { const { data: m } = await db.from("floodcheck_accounts").select("user_id").eq("email", goodMail(id)).maybeSingle(); if (m?.user_id) return json({ owner: true }); } // the owner has a separate login
+      if (!a) return json({ error: "No account with this phone number or email." }, 404);
+      if (!a.reset_email) return json({ no_email: true });
+      const mine = rows.filter((r) => r.account_id === a.id);
+      if (mine.some((r) => r.created_at > hours(1 / 60))) return json({ error: "A code was just sent. Check your email, also Spam. You can ask again in 1 minute." }, 429);
+      if (mine.length >= 6) return json({ error: "Too many codes today. Contact us and we will help you." }, 429);
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0"), nice = code.slice(0, 3) + " " + code.slice(3);
+      const { data: made } = await db.from("floodcheck_resets").insert({ account_id: a.id, code_hash: await sha(code + "|" + a.id + "|" + secret), tries: 0, expires_at: new Date(Date.now() + 15 * 60e3).toISOString(), ip_hash: ipHash }).select("id").maybeSingle();
+      if (!made) return json({ error: "Could not save. Try again." }, 500);
+      await db.from("floodcheck_resets").delete().lt("created_at", hours(48));
+      try { await sendCode(db, a.reset_email, nice, b.lang === "sw"); }
+      catch (e) { console.error("mail", String((e as Error).message).slice(0, 200)); await db.from("floodcheck_resets").delete().eq("id", made.id); return json({ error: "The email could not be sent. Try again in a minute." }, 502); }
+      return json({ ok: true, sent_to: a.reset_email.replace(/^(.{1,2}).*(@.*)$/, "$1•••$2") });
     }
+    const code = String(b.code ?? "").replace(/\D/g, "");
+    if (code.length !== 6) return json({ error: "The code has 6 numbers." }, 400);
+    if (!goodPass(b.password)) return json({ error: "Use a password of at least 6 letters or numbers." }, 400);
+    const { data: open } = a ? await db.from("floodcheck_resets").select("id,code_hash,tries").eq("account_id", a.id).gte("expires_at", new Date().toISOString()).lt("tries", 5) : { data: [] };
+    if (!open?.length) return json({ error: "This code has ended. Ask for a new one." }, 400);
+    const h = await sha(code + "|" + a.id + "|" + secret); let hit = "";
+    for (const r of open) { // the try is counted first, so guesses sent together cannot pass the limit
+      const { data: got } = await db.from("floodcheck_resets").update({ tries: r.tries + 1 }).eq("id", r.id).eq("tries", r.tries).select("id").maybeSingle();
+      if (got && same(r.code_hash, h)) hit = r.id;
+    }
+    if (!hit) return json({ error: "Wrong code. Check the newest email." }, 400);
+    const { data: used } = await db.from("floodcheck_resets").update({ tries: 5 }).eq("id", hit).lt("tries", 6).gte("expires_at", new Date().toISOString()).select("id");
+    if (!used?.length) return json({ error: "This code has ended. Ask for a new one." }, 400);
+    await db.from("floodcheck_resets").update({ expires_at: new Date().toISOString() }).eq("account_id", a.id); // one code, one new password
+    await setPass(db, a.id, b.password);
     return json({ session: await newSession(db, a.id), ...await view(db, a) });
   }
 
@@ -132,12 +178,18 @@ Deno.serve(async (req) => {
   const me = await accountOf(db, b.session);
   if (!me) return json({ error: "Log in again" }, 401);
   if (act === "logout") { await db.from("floodcheck_sessions").delete().eq("token_hash", await sha(String(b.session))); return json({ ok: true }); }
-  if (act === "password" || act === "close") {
+  if (act === "password" || act === "close" || act === "email") {
     const { data: a } = await db.from("floodcheck_accounts").select("*").eq("id", me.id).maybeSingle();
     if (!a.pass_hash) return json({ error: "This account uses the admin password." }, 400);
     if (act === "password" && !goodPass(b.password)) return json({ error: "Use a password of at least 6 letters or numbers." }, 400);
     if (!await takeTry(db, a)) return json({ error: LOCKED }, 429);
     if (!same(await passHash(String(b.old ?? "").slice(0, 100), a.pass_salt), a.pass_hash)) return json({ error: "The old password is wrong." }, 401);
+    if (act === "email") { // the email that gets the code when the password is forgotten
+      const mail = goodMail(b.email), other = mail && await find(db, mail); if (!mail) return json({ error: "Check your email address." }, 400);
+      if (other && other.id !== me.id) return json({ error: "This email already has an account. Log in with its password." }, 409);
+      const { data: done } = await db.from("floodcheck_accounts").update({ reset_email: mail, fails: 0, locked_until: null }).eq("id", me.id).select("*").maybeSingle();
+      return done ? json(await view(db, done)) : json({ error: "Could not save. Try again." }, 500);
+    }
     if (act === "close") { await db.from("floodcheck_accounts").delete().eq("id", me.id); return json({ ok: true }); } // past work and sessions go with it
     await setPass(db, me.id, b.password);
     return json({ session: await newSession(db, me.id), ...await view(db, me) });
